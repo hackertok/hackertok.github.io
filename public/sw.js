@@ -41,32 +41,43 @@ const MAX_RUNTIME_ENTRIES = 64;
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Static shell precached up-front. The build's hashed JS/CSS can't be listed here
-// (names are unknown at author time) — `install` parses them from the cached shell
-// HTML instead, so the first visit alone is enough to boot offline.
+// (names are unknown at author time) — `install` parses them from the shell HTML
+// instead, so the first visit alone is enough to boot offline.
 const PRECACHE_URLS = ['/', OFFLINE_SHELL, '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
+      // All-or-nothing, like Cache.addAll, but held in memory so the shell HTML
+      // can wait for its bundles.
+      const responses = await Promise.all(
+        PRECACHE_URLS.map(async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new TypeError(`precache ${url}: ${response.status}`);
+          return response;
+        }),
+      );
       const shell = await caches.open(SHELL_CACHE);
-      await shell.addAll(PRECACHE_URLS);
 
       // Precache this build's hashed bundles by parsing their /assets/* refs out of
-      // the shell HTML cached above. The SW doesn't control the first navigation, so
-      // those requests never reach the fetch handler — without this they'd be cached
-      // only on a later controlled load, defeating first-visit offline boot.
-      // Best-effort: any failure just defers to runtime caching.
+      // the shell HTML. The SW doesn't control the first navigation, so those
+      // requests never reach the fetch handler — without this they'd be cached only
+      // on a later controlled load, defeating first-visit offline boot.
+      // An update (a release that changes this file) installs into the same caches,
+      // so it keeps a working offline shell over one whose bundles failed to
+      // download. A first install has no shell to keep: it caches this one anyway
+      // and leaves missing bundles to runtime caching.
+      let adoptShell = true;
       try {
-        const shellResponse = await shell.match(OFFLINE_SHELL);
-        const html = shellResponse ? await shellResponse.text() : '';
-        const assets = [...new Set(Array.from(html.matchAll(/["'](\/assets\/[^"']+)["']/g), (m) => m[1]))];
-        if (assets.length) {
-          const runtime = await caches.open(RUNTIME_CACHE);
-          await runtime.addAll(assets);
-        }
+        await cacheShellAssets(await responses[PRECACHE_URLS.indexOf(OFFLINE_SHELL)].clone().text());
       } catch {
-        /* defer to runtime caching on the next controlled load */
+        adoptShell = !(await shell.match(OFFLINE_SHELL, { ignoreVary: true }));
       }
+      await Promise.all(
+        PRECACHE_URLS.map((url, i) =>
+          adoptShell || (url !== '/' && url !== OFFLINE_SHELL) ? shell.put(url, responses[i]) : undefined,
+        ),
+      );
 
       await self.skipWaiting();
     })(),
@@ -109,15 +120,17 @@ async function trimCache(cache, maxEntries, keep) {
 
 // Cache every /assets/* bundle a shell references that isn't cached yet. Rejects if
 // any can't be fetched (addAll is all-or-nothing), so a shell is never adopted
-// unless it can boot offline.
+// unless it can boot offline. Checks this version's runtime cache only: during a
+// VERSION bump's install, the old caches still hold the bundles, but `activate`
+// is about to delete them.
 async function cacheShellAssets(html) {
   const assets = assetsIn(html);
+  const runtime = await caches.open(RUNTIME_CACHE);
   const missing = [];
   for (const url of assets) {
-    if (!(await caches.match(url, { ignoreVary: true }))) missing.push(url);
+    if (!(await runtime.match(url, { ignoreVary: true }))) missing.push(url);
   }
   if (!missing.length) return;
-  const runtime = await caches.open(RUNTIME_CACHE);
   await runtime.addAll(missing);
   // The current offline shell stays the fallback until this one replaces it.
   await trimCache(runtime, MAX_RUNTIME_ENTRIES, new Set([...assets, ...(await offlineShellAssets())]));
