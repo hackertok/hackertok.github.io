@@ -246,6 +246,9 @@ export function useSwipeScroll({
 
     // --- Animation lifecycle ---
     let runningAnimations: Animation[] = [];
+    // Whether runningAnimations is a commit: only a commit moves .active and
+    // the scroll when it finishes, so only an interrupted one needs restoring.
+    let animatingCommit = false;
     let pendingTimeouts: ReturnType<typeof setTimeout>[] = [];
     let gestureId = 0;
     let dragFrameId = 0;
@@ -467,11 +470,13 @@ export function useSwipeScroll({
       document.body.classList.remove('is-swiping');
 
       // Clean slate: cancel stale animations and residual classes
-      const hadActiveAnimations = runningAnimations.length > 0;
+      const interruptedCommit = animatingCommit && runningAnimations.length > 0;
       cleanSlate();
-      // Only restore panel/scroll if an animation was actually interrupted
-      // (finishCommit was killed before it could swap .active and scrollTo)
-      if (hadActiveAnimations) {
+      // Only restore panel/scroll if a commit was actually interrupted
+      // (finishCommit was killed before it could swap .active and scrollTo).
+      // A snap-back leaves both where they are, and this panel's scroll was
+      // never saved: restoring it would jump to the top.
+      if (interruptedCommit) {
         activatePanelAndRestoreScroll(currentIndexRef.current);
         setCurrentIndex(prev => (prev === currentIndexRef.current ? prev : currentIndexRef.current));
       }
@@ -686,6 +691,7 @@ export function useSwipeScroll({
           }
 
           runningAnimations = anims;
+          animatingCommit = true;
 
           // Robust cleanup: fires once via onfinish or safety timeout, deferred by one frame
           const myGesture = gestureId;
@@ -778,6 +784,7 @@ export function useSwipeScroll({
         }
 
         runningAnimations = anims;
+        animatingCommit = false;
 
         if (anims.length > 0) {
           const myGesture = gestureId;
