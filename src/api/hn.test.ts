@@ -748,6 +748,15 @@ describe('hn API utilities', () => {
       expect(result.createdAt).toBeGreaterThan(1000000000000);
     });
 
+    it('never reports a negative comment count', async () => {
+      vi.spyOn(hnSdk, 'readItem').mockResolvedValue({
+        id: 28, title: 'google!', by: 'spez', score: 1, time: 1160490910, descendants: -1, dead: true, type: 'story',
+      });
+      const result = await fetchItemOnly(28);
+
+      expect(result.type === 'story' && result.commentCount).toBe(0);
+    });
+
     it('handles string ID parameter', async () => {
       const result = await fetchItemOnly('12345');
       
