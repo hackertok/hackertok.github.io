@@ -372,7 +372,7 @@ export async function setupApiMocks(page: Page) {
         {
           objectID: '2001',
           author: 'tptacek',
-          comment_text: 'Agreed. The DX improvements in the latest release are substantial.',
+          comment_text: 'Agreed.<p>The DX improvements in the latest release are substantial.',
           created_at_i: Math.floor(Date.now() / 1000) - 900,
           parent_id: 1001,
           story_id: 12345,

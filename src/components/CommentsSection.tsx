@@ -38,11 +38,16 @@ export function CommentsSection({ comments, commentsError, onRetry, storyAuthor 
   if (commentsError && !comments?.length) {
     return <CommentSkeletonTree count={6} />;
   }
+  // Still loading (or deferred): an empty tree would say "No comments yet.",
+  // which screen readers and reduced motion (no skeleton overlay) both get.
+  if (comments === null) {
+    return <CommentSkeletonTree count={6} />;
+  }
   // startIdx=1 reserves slot 0 for the `.story-stage-leader` header
   // animation that fires alongside the cascade.
   return (
     <div className="comments-real">
-      <CommentTree comments={comments ?? []} storyAuthor={storyAuthor} startIdx={1} />
+      <CommentTree comments={comments} storyAuthor={storyAuthor} startIdx={1} />
     </div>
   );
 }

@@ -11,6 +11,7 @@ interface AlgoliaStoriesCacheEntry {
   stories: StoryItem[];
   page: number;
   before?: number;
+  oldest?: number;
   hasMore: boolean;
   seenIds: Set<number>;
 }
@@ -45,7 +46,11 @@ export function useAlgoliaInfiniteStories(key: string, source: AlgoliaStoriesSou
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(initialCached?.hasMore ?? true);
 
-  const nextPageRef = useRef<AlgoliaPageCursor>({ page: initialCached?.page ?? 0, before: initialCached?.before });
+  const nextPageRef = useRef<AlgoliaPageCursor>({
+    page: initialCached?.page ?? 0,
+    before: initialCached?.before,
+    oldest: initialCached?.oldest,
+  });
   const seenIdsRef = useRef<Set<number>>(new Set(initialCached?.seenIds ?? []));
   // Bumped by `reset` so a response for the cleared list is dropped.
   const versionRef = useRef(0);

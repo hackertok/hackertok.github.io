@@ -34,6 +34,22 @@ test.describe('Comment Detail', () => {
     await expect(page.getByText(/DX improvements/i).first()).toBeVisible();
   });
 
+  test('spaces out every paragraph, including the bare first one', async ({ page }) => {
+    await page.goto('/#/item/1001');
+
+    // HN leaves the first paragraph as a bare text node: "Agreed.<p>The DX…".
+    const second = page.locator('.comment-content p', { hasText: /DX improvements/i }).first();
+    await expect(second).toBeVisible();
+    const gap = await second.evaluate((p) => {
+      const range = document.createRange();
+      range.selectNodeContents(p.parentElement!.firstChild!);
+      return p.getBoundingClientRect().top - range.getBoundingClientRect().bottom;
+    });
+
+    // Without a margin the gap is only line-height leading (~3.5px).
+    expect(gap).toBeGreaterThan(8);
+  });
+
   test('parent link navigates to parent item', async ({ page }) => {
     await page.goto('/#/item/1001');
 

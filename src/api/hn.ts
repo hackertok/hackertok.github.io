@@ -187,7 +187,8 @@ function normalizeFirebaseToStoryItem(fb: FirebaseItem): StoryItem {
     points: fb.score ?? 0,
     author: fb.by ?? '',
     createdAt: (fb.time ?? 0) * 1000,
-    commentCount: fb.descendants ?? 0,
+    // A few dead stories (e.g. item 28) report `descendants: -1`.
+    commentCount: Math.max(0, fb.descendants ?? 0),
   };
 }
 

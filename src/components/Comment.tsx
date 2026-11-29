@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { Link } from 'react-router';
 import { isKnownAuthor } from '../api/hn';
 import { sanitizeHtml } from '../utils/sanitize';
@@ -20,14 +20,22 @@ interface CommentProps {
 // Memoized: the swipe viewer re-renders every mounted panel on each swipe.
 export const Comment = memo(function Comment({ comment, storyAuthor = '', stageIdx }: CommentProps) {
   const [repliesExpanded, setRepliesExpanded] = useState(false);
+  const expandButtonRef = useRef<HTMLButtonElement>(null);
+  const collapseButtonRef = useRef<HTMLButtonElement>(null);
+  const moveFocusRef = useRef(false);
 
-  const expandReplies = () => {
-    setRepliesExpanded(true);
+  // Each toggle unmounts the button that was pressed, which would drop focus
+  // to <body>. If it had focus, hand it to the button that replaces it.
+  const toggleReplies = (e: MouseEvent<HTMLButtonElement>, expanded: boolean) => {
+    moveFocusRef.current = e.currentTarget === document.activeElement;
+    setRepliesExpanded(expanded);
   };
 
-  const collapseReplies = () => {
-    setRepliesExpanded(false);
-  };
+  useEffect(() => {
+    if (!moveFocusRef.current) return;
+    moveFocusRef.current = false;
+    (repliesExpanded ? collapseButtonRef : expandButtonRef).current?.focus({ preventScroll: true });
+  }, [repliesExpanded]);
 
   const sanitizedText = useMemo(
     () => comment.text ? sanitizeHtml(comment.text) : '',
@@ -102,8 +110,9 @@ export const Comment = memo(function Comment({ comment, storyAuthor = '', stageI
         <div className="tree-trunk">
           {repliesExpanded && (
             <button
+              ref={collapseButtonRef}
               className="tree-trunk-collapse"
-              onClick={collapseReplies}
+              onClick={(e) => toggleReplies(e, false)}
               aria-expanded={true}
               aria-label="Collapse replies"
             />
@@ -115,7 +124,8 @@ export const Comment = memo(function Comment({ comment, storyAuthor = '', stageI
             <div className="tree-branch tree-branch--last pt-2">
               {/* Replies expander — negative margin compensates padding for tree alignment. */}
               <button
-                onClick={expandReplies}
+                ref={expandButtonRef}
+                onClick={(e) => toggleReplies(e, true)}
                 className="inline-flex items-center gap-1.5 px-2 py-1 -mx-2 -my-1 rounded-lg text-sm text-muted-foreground hover:bg-muted hover:text-foreground active:bg-muted active:text-foreground transition-colors"
                 aria-expanded={false}
               >

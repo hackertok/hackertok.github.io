@@ -14,8 +14,9 @@
  * hash-based CSP stays clean; `worker-src 'self'` (vite.config.js) authorizes it.
  *
  * Two caches: an install-time SHELL precache and a bounded RUNTIME cache for
- * hashed assets, FIFO-trimmed to MAX_RUNTIME_ENTRIES so stale chunks from prior
- * deploys can't accumulate between VERSION bumps.
+ * hashed assets, FIFO-trimmed to MAX_RUNTIME_ENTRIES (never the offline shell's
+ * own bundles) so stale chunks from prior deploys can't accumulate between
+ * VERSION bumps.
  */
 
 // Cache-schema version, NOT the app/GitHub release. Bump only when the caching
@@ -34,37 +35,49 @@ const MAX_RUNTIME_ENTRIES = 64;
 
 // How long a navigation waits on the network before falling back to the cached
 // shell. Bounds "lie-fi" launches (connected but stalled) that would otherwise
-// hang on the browser's own ~30–60s timeout. The request is NOT abandoned at the
-// cutoff — it keeps running to refresh the shell for the next launch.
+// hang on the browser's own ~30–60s timeout. The request is not abandoned at the
+// cutoff, so a late response can still refresh the shell for the next launch,
+// but that's best-effort: Chromium cancels it once the cached shell is served.
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Static shell precached up-front. The build's hashed JS/CSS can't be listed here
-// (names are unknown at author time) — `install` parses them from the cached shell
-// HTML instead, so the first visit alone is enough to boot offline.
+// (names are unknown at author time) — `install` parses them from the shell HTML
+// instead, so the first visit alone is enough to boot offline.
 const PRECACHE_URLS = ['/', OFFLINE_SHELL, '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
+      // All-or-nothing, like Cache.addAll, but held in memory so the shell HTML
+      // can wait for its bundles.
+      const responses = await Promise.all(
+        PRECACHE_URLS.map(async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new TypeError(`precache ${url}: ${response.status}`);
+          return response;
+        }),
+      );
       const shell = await caches.open(SHELL_CACHE);
-      await shell.addAll(PRECACHE_URLS);
 
       // Precache this build's hashed bundles by parsing their /assets/* refs out of
-      // the shell HTML cached above. The SW doesn't control the first navigation, so
-      // those requests never reach the fetch handler — without this they'd be cached
-      // only on a later controlled load, defeating first-visit offline boot.
-      // Best-effort: any failure just defers to runtime caching.
+      // the shell HTML. The SW doesn't control the first navigation, so those
+      // requests never reach the fetch handler — without this they'd be cached only
+      // on a later controlled load, defeating first-visit offline boot.
+      // An update (a release that changes this file) installs into the same caches,
+      // so it keeps a working offline shell over one whose bundles failed to
+      // download. A first install has no shell to keep: it caches this one anyway
+      // and leaves missing bundles to runtime caching.
+      let adoptShell = true;
       try {
-        const shellResponse = await shell.match(OFFLINE_SHELL);
-        const html = shellResponse ? await shellResponse.text() : '';
-        const assets = [...new Set(Array.from(html.matchAll(/["'](\/assets\/[^"']+)["']/g), (m) => m[1]))];
-        if (assets.length) {
-          const runtime = await caches.open(RUNTIME_CACHE);
-          await runtime.addAll(assets);
-        }
+        await cacheShellAssets(await responses[PRECACHE_URLS.indexOf(OFFLINE_SHELL)].clone().text());
       } catch {
-        /* defer to runtime caching on the next controlled load */
+        adoptShell = !(await shell.match(OFFLINE_SHELL, { ignoreVary: true }));
       }
+      await Promise.all(
+        PRECACHE_URLS.map((url, i) =>
+          adoptShell || (url !== '/' && url !== OFFLINE_SHELL) ? shell.put(url, responses[i]) : undefined,
+        ),
+      );
 
       await self.skipWaiting();
     })(),
@@ -81,13 +94,46 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// FIFO-trim the runtime cache. Cache.keys() returns entries in insertion order,
-// so deleting from the front evicts the oldest (least-recently-written) assets.
-async function trimCache(cache, maxEntries) {
+const assetsIn = (html) => new Set(Array.from(html.matchAll(/["'](\/assets\/[^"']+)["']/g), (m) => m[1]));
+
+// The bundles the cached offline shell boots with.
+async function offlineShellAssets() {
+  const shell = await caches.match(OFFLINE_SHELL, { ignoreVary: true });
+  return shell ? assetsIn(await shell.text()) : new Set();
+}
+
+// FIFO-trim the runtime cache, skipping the bundles in `keep`. Cache.keys()
+// returns entries in insertion order, so deleting from the front evicts the
+// oldest (least-recently-written) assets. A cache hit doesn't rewrite an entry,
+// so a chunk that rarely changes (the rolldown runtime) stays the oldest entry
+// while every shell still needs it.
+async function trimCache(cache, maxEntries, keep) {
   const keys = await cache.keys();
-  for (let i = 0; i < keys.length - maxEntries; i++) {
-    await cache.delete(keys[i]);
+  let excess = keys.length - maxEntries;
+  for (const key of keys) {
+    if (excess <= 0) break;
+    if (keep.has(new URL(key.url).pathname)) continue;
+    await cache.delete(key);
+    excess -= 1;
   }
+}
+
+// Cache every /assets/* bundle a shell references that isn't cached yet. Rejects if
+// any can't be fetched (addAll is all-or-nothing), so a shell is never adopted
+// unless it can boot offline. Checks this version's runtime cache only: during a
+// VERSION bump's install, the old caches still hold the bundles, but `activate`
+// is about to delete them.
+async function cacheShellAssets(html) {
+  const assets = assetsIn(html);
+  const runtime = await caches.open(RUNTIME_CACHE);
+  const missing = [];
+  for (const url of assets) {
+    if (!(await runtime.match(url, { ignoreVary: true }))) missing.push(url);
+  }
+  if (!missing.length) return;
+  await runtime.addAll(missing);
+  // The current offline shell stays the fallback until this one replaces it.
+  await trimCache(runtime, MAX_RUNTIME_ENTRIES, new Set([...assets, ...(await offlineShellAssets())]));
 }
 
 // Network-first navigation, bounded by NETWORK_TIMEOUT_MS, falling back to the
@@ -95,11 +141,21 @@ async function trimCache(cache, maxEntries) {
 // bundles); offline / lie-fi users get the cached shell promptly.
 async function navigate(event) {
   const { request } = event;
-  const network = fetch(request);
+  // Revalidate rather than trust the HTTP cache: GitHub Pages' max-age=600 would
+  // otherwise hand an offline launch a just-deployed index.html whose bundles
+  // never downloaded (a blank screen) instead of the cached shell.
+  const network = fetch(request, { cache: 'no-cache' });
+  // A 5xx (a Pages/CDN outage) counts as a network failure, so a working cached
+  // shell wins over an error page. 4xx passes through: unknown paths get Pages'
+  // 404.html, which redirects to the hash route.
+  const usable = network.then((response) => {
+    if (response.status >= 500) throw new Error(`nav-${response.status}`);
+    return response;
+  });
 
   // Refresh the offline shell only from a genuine root navigation. GitHub Pages
-  // serves unknown paths (e.g. a shared /item/123 deep link) as 404.html with a
-  // 200, so caching a non-root document here would poison the shell. Only `/` is
+  // answers unknown paths (e.g. a shared /item/123 deep link) with 404.html, so
+  // caching a non-root document here would poison the shell. Only `/` is
   // guaranteed to be the real index.html.
   const refreshShell = (response) => {
     if (new URL(request.url).pathname !== '/' || !response.ok) return undefined;
@@ -110,25 +166,34 @@ async function navigate(event) {
     // the shell silently never refreshes (it would then stay pinned to an old build
     // across app-only deploys until its hashed bundles get evicted).
     const copy = response.clone();
-    return caches.open(SHELL_CACHE).then((cache) => cache.put(OFFLINE_SHELL, copy));
+    const html = response.clone();
+    // Swap the shell only after every bundle it references is cached: the new HTML
+    // can land before (or, on the timeout path, without) the page fetching its new
+    // hashed bundles, and an offline launch of a shell whose bundles aren't cached
+    // is a blank screen.
+    return html
+      .text()
+      .then(cacheShellAssets)
+      .then(() => caches.open(SHELL_CACHE))
+      .then((cache) => cache.put(OFFLINE_SHELL, copy));
   };
 
   try {
     const response = await Promise.race([
-      network,
+      usable,
       new Promise((_, reject) => setTimeout(() => reject(new Error('nav-timeout')), NETWORK_TIMEOUT_MS)),
     ]);
     event.waitUntil(Promise.resolve(refreshShell(response)).catch(() => {}));
     return response;
   } catch {
-    // Timed out or the network failed. Serve the cached shell if we have one; on a
-    // brand-new install whose precache hasn't landed yet, fall through to the
-    // still-running network request.
+    // Timed out, the network failed, or the server returned a 5xx. Serve the cached
+    // shell if we have one; on a brand-new install whose precache hasn't landed yet,
+    // fall through to the still-running network request (a 5xx page included).
     const cached =
       (await caches.match(OFFLINE_SHELL, { ignoreVary: true })) || (await caches.match('/', { ignoreVary: true }));
     if (!cached) return network;
-    // Keep the slow request alive: a late success still refreshes the shell for the
-    // next launch. Swallow its rejection (offline) to avoid an unhandled rejection.
+    // Keep the slow request alive: a late success can still refresh the shell for
+    // the next launch. Swallow its rejection (offline) to avoid an unhandled rejection.
     event.waitUntil(
       network
         .then((response) => refreshShell(response))
@@ -174,7 +239,12 @@ self.addEventListener('fetch', (event) => {
           event.waitUntil(
             caches
               .open(RUNTIME_CACHE)
-              .then((cache) => cache.put(request, copy).then(() => trimCache(cache, MAX_RUNTIME_ENTRIES)))
+              .then((cache) =>
+                cache
+                  .put(request, copy)
+                  .then(offlineShellAssets)
+                  .then((keep) => trimCache(cache, MAX_RUNTIME_ENTRIES, keep)),
+              )
               .catch(() => {}),
           );
         }

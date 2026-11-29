@@ -228,6 +228,19 @@ describe('Comment', () => {
       expect(screen.getByText(/1 reply/i)).toBeInTheDocument();
     });
 
+    it('keeps keyboard focus on the replies toggle through expand and collapse', () => {
+      render(<Comment comment={mockCommentWithChildren} />);
+      const expander = screen.getByRole('button', { name: /1 reply/i });
+      expander.focus();
+
+      fireEvent.click(expander);
+      const collapse = screen.getByRole('button', { name: /collapse replies/i });
+      expect(collapse).toHaveFocus();
+
+      fireEvent.click(collapse);
+      expect(screen.getByRole('button', { name: /1 reply/i })).toHaveFocus();
+    });
+
     it('shows direct children count, not total descendants', () => {
       const deepComment = createComment({
         id: 10,

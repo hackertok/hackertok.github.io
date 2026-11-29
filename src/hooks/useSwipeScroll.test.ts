@@ -615,6 +615,36 @@ describe('useSwipeScroll', () => {
       expect(Element.prototype.animate).toHaveBeenCalled();
     });
 
+    it('keeps the page where it is when a touch interrupts the snap-back', () => {
+      render(createElement(TestHarness), { wrapper: Wrapper });
+      const container = getContainer();
+      mockScrollY = 2500;
+
+      dispatchTouch(container, 'touchstart', CENTER_X, CENTER_Y);
+      vi.advanceTimersByTime(1000);
+      dispatchTouch(container, 'touchmove', CENTER_X - 20, CENTER_Y);
+      dispatchTouch(container, 'touchend', CENTER_X - 20, CENTER_Y);
+      expect(createdAnimations.length).toBeGreaterThan(0);
+
+      // The next touch lands while the snap-back is still running.
+      dispatchTouch(container, 'touchstart', CENTER_X, CENTER_Y);
+
+      expect(window.scrollY).toBe(2500);
+      expect(hasActive(0)).toBe(true);
+    });
+
+    it('lands on the next panel when a touch interrupts the settle animation', () => {
+      render(createElement(TestHarness), { wrapper: Wrapper });
+      const container = getContainer();
+
+      swipeGesture(container, 'left', 150);
+      dispatchTouch(container, 'touchstart', CENTER_X, CENTER_Y);
+
+      expect(hasActive(1)).toBe(true);
+      expect(activePanelCount()).toBe(1);
+      expect(hookResult.currentIndex).toBe(1);
+    });
+
     it('short slow drag snaps back instantly without animating (reduced motion)', () => {
       reducedMotionValue = true;
       render(createElement(TestHarness), { wrapper: Wrapper });

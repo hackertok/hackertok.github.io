@@ -612,6 +612,32 @@ describe('useDomainInfiniteStories', () => {
       expect(result.current.hasMore).toBe(false);
     });
 
+    it('loads past empty pages short of an estimated nbPages', async () => {
+      // x.com: pages 9 and 10 of an estimated 11 come back empty, and older
+      // stories are still there from the oldest hit so far.
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+        const params = new URL(fetchInputToUrl(input)).searchParams;
+        const page = Number(params.get('page'));
+        if (params.get('numericFilters') !== null) {
+          return Promise.resolve(Response.json({ hits: hits(50, 3), nbHits: 3, nbPages: 1, page: 0, hitsPerPage: 50, exhaustiveNbHits: false }));
+        }
+        return Promise.resolve(Response.json({ hits: page === 0 ? hits(1, 50) : [], nbHits: 150, nbPages: 3, page, hitsPerPage: 50, exhaustiveNbHits: false }));
+      });
+
+      const { result } = renderHook(() => useDomainInfiniteStories('example.com'));
+      await waitFor(() => expect(result.current.stories).toHaveLength(50));
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          await result.current.loadMore();
+        });
+      }
+
+      const lastUrl = new URL(fetchInputToUrl(fetchSpy.mock.lastCall?.[0]));
+      expect(lastUrl.searchParams.get('numericFilters')).toBe(`created_at_i<=${10_000 - 50}`);
+      expect(result.current.stories.map((s) => s.id)).toEqual([...hits(1, 50), ...hits(51, 2)].map((h) => Number(h.objectID)));
+      expect(result.current.hasMore).toBe(false);
+    });
+
     it('stops at a full last page when nbHits is exact', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
         Response.json({ hits: hits(1, 50), nbHits: 50, nbPages: 1, page: 0, hitsPerPage: 50, exhaustiveNbHits: true }),

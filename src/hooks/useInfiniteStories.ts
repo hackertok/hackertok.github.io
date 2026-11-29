@@ -260,6 +260,14 @@ export function useInfiniteStories(type: FeedType = 'top') {
   // Save session state for instant back navigation
   const saveSessionState = useCallback((scrollY = window.scrollY) => {
     if (stories.length === 0) return;
+
+    // A cached list that was never refreshed has no cursor or seenIds to go
+    // with it: restored, it would skip the refresh and its next page would
+    // repeat the front page. Coming back refreshes it like a fresh visit.
+    if (hasStaleCacheRef.current) {
+      clearListSessionState(type);
+      return;
+    }
     
     saveListSessionState(type, {
       scrollY,
