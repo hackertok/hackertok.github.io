@@ -114,6 +114,54 @@ test.describe('PWA offline app shell', () => {
     await expect(page.locator('header').first()).toBeVisible();
   });
 
+  test('boots offline after a deploy that overflows the runtime cache', async ({ page, context, baseURL }) => {
+    await setupApiMocks(page);
+    await page.goto('/');
+    await waitForSwControl(page);
+    await waitForCachedBundle(page);
+
+    // Bundles from the deploys since install, all written after this shell's
+    // own: fill the runtime cache to its cap.
+    const cap = Number(/MAX_RUNTIME_ENTRIES = (\d+)/.exec(await (await page.request.get('/sw.js')).text())?.[1]);
+    expect(cap).toBeGreaterThan(0);
+    const runtimeEntries = () =>
+      page.evaluate(async () => {
+        const name = (await caches.keys()).find((key) => key.includes('runtime'));
+        return name ? (await (await caches.open(name)).keys()).length : 0;
+      });
+    await page.evaluate(async (cap) => {
+      const name = (await caches.keys()).find((key) => key.includes('runtime'))!;
+      const cache = await caches.open(name);
+      for (let i = (await cache.keys()).length; i < cap; i++) {
+        await cache.put(`/assets/old-${i}.js`, new Response(''));
+      }
+    }, cap);
+
+    // The next deploy changes only the app code: new index bundles, the same
+    // vendor and runtime chunks.
+    const html = await (await page.request.get('/')).text();
+    const appBundles = [...new Set(html.match(/\/assets\/index-[^"']+/g))];
+    const nextBuild = appBundles.reduce((built, bundle) => built.replaceAll(bundle, bundle.replace('index-', 'index-next-')), html);
+    await context.route(`${baseURL}/`, (route) => route.fulfill({ contentType: 'text/html', body: nextBuild }));
+    await context.route('**/assets/index-next-*', async (route) =>
+      route.fulfill({ response: await page.request.get(new URL(route.request().url()).pathname.replace('index-next-', 'index-')) }),
+    );
+    await page.reload();
+    await expect(page.locator('header').first()).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(async () => (await (await caches.match('/index.html', { ignoreVary: true }))?.text()) ?? ''))
+      .toContain('index-next-');
+    await expect.poll(runtimeEntries).toBeLessThanOrEqual(cap);
+    await context.unrouteAll();
+
+    // Trimming the cache back to its cap must not drop a chunk the new shell
+    // still loads, or the next offline launch is a blank screen.
+    await context.setOffline(true);
+    await page.reload();
+
+    await expect(page.locator('header').first()).toBeVisible();
+  });
+
   test('shows the offline bar on a cold reload when navigator.onLine wrongly reports online, then clears it on reconnect', async ({ page, context }) => {
     await setupApiMocks(page);
 

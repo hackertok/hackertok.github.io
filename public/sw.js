@@ -14,8 +14,9 @@
  * hash-based CSP stays clean; `worker-src 'self'` (vite.config.js) authorizes it.
  *
  * Two caches: an install-time SHELL precache and a bounded RUNTIME cache for
- * hashed assets, FIFO-trimmed to MAX_RUNTIME_ENTRIES so stale chunks from prior
- * deploys can't accumulate between VERSION bumps.
+ * hashed assets, FIFO-trimmed to MAX_RUNTIME_ENTRIES (never the offline shell's
+ * own bundles) so stale chunks from prior deploys can't accumulate between
+ * VERSION bumps.
  */
 
 // Cache-schema version, NOT the app/GitHub release. Bump only when the caching
@@ -82,12 +83,27 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// FIFO-trim the runtime cache. Cache.keys() returns entries in insertion order,
-// so deleting from the front evicts the oldest (least-recently-written) assets.
-async function trimCache(cache, maxEntries) {
+const assetsIn = (html) => new Set(Array.from(html.matchAll(/["'](\/assets\/[^"']+)["']/g), (m) => m[1]));
+
+// The bundles the cached offline shell boots with.
+async function offlineShellAssets() {
+  const shell = await caches.match(OFFLINE_SHELL, { ignoreVary: true });
+  return shell ? assetsIn(await shell.text()) : new Set();
+}
+
+// FIFO-trim the runtime cache, skipping the bundles in `keep`. Cache.keys()
+// returns entries in insertion order, so deleting from the front evicts the
+// oldest (least-recently-written) assets. A cache hit doesn't rewrite an entry,
+// so a chunk that rarely changes (the rolldown runtime) stays the oldest entry
+// while every shell still needs it.
+async function trimCache(cache, maxEntries, keep) {
   const keys = await cache.keys();
-  for (let i = 0; i < keys.length - maxEntries; i++) {
-    await cache.delete(keys[i]);
+  let excess = keys.length - maxEntries;
+  for (const key of keys) {
+    if (excess <= 0) break;
+    if (keep.has(new URL(key.url).pathname)) continue;
+    await cache.delete(key);
+    excess -= 1;
   }
 }
 
@@ -95,7 +111,7 @@ async function trimCache(cache, maxEntries) {
 // any can't be fetched (addAll is all-or-nothing), so a shell is never adopted
 // unless it can boot offline.
 async function cacheShellAssets(html) {
-  const assets = new Set(Array.from(html.matchAll(/["'](\/assets\/[^"']+)["']/g), (m) => m[1]));
+  const assets = assetsIn(html);
   const missing = [];
   for (const url of assets) {
     if (!(await caches.match(url, { ignoreVary: true }))) missing.push(url);
@@ -103,7 +119,8 @@ async function cacheShellAssets(html) {
   if (!missing.length) return;
   const runtime = await caches.open(RUNTIME_CACHE);
   await runtime.addAll(missing);
-  await trimCache(runtime, MAX_RUNTIME_ENTRIES);
+  // The current offline shell stays the fallback until this one replaces it.
+  await trimCache(runtime, MAX_RUNTIME_ENTRIES, new Set([...assets, ...(await offlineShellAssets())]));
 }
 
 // Network-first navigation, bounded by NETWORK_TIMEOUT_MS, falling back to the
@@ -206,7 +223,12 @@ self.addEventListener('fetch', (event) => {
           event.waitUntil(
             caches
               .open(RUNTIME_CACHE)
-              .then((cache) => cache.put(request, copy).then(() => trimCache(cache, MAX_RUNTIME_ENTRIES)))
+              .then((cache) =>
+                cache
+                  .put(request, copy)
+                  .then(offlineShellAssets)
+                  .then((keep) => trimCache(cache, MAX_RUNTIME_ENTRIES, keep)),
+              )
               .catch(() => {}),
           );
         }
