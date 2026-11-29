@@ -271,7 +271,7 @@ export const mockAlgoliaCommentItem = {
     {
       id: 2001,
       author: 'tptacek',
-      text: 'Agreed. The DX improvements in the latest release are substantial.',
+      text: 'Agreed.<p>The DX improvements in the latest release are substantial.',
       created_at_i: now() - 900,
       parent_id: 1001,
       children: [],

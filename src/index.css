@@ -132,10 +132,11 @@ html.dark { color-scheme: dark; }
 /* Custom styles for comment HTML content. The base typography mirrors the
    user-approved comments-tier1.html mock — slightly larger comfort font
    (14.5px / 1.62 line-height) than HN's defaults so dense threads stay
-   readable. `p { margin: 0 }` + `p + p` adjacency replaces the old
-   bottom-margin approach so the last paragraph never adds an unbalanced
-   gap. Links use a subtle accent-tinted pill with a bottom border
-   for high contrast in both themes. */
+   readable. Every `p` gets a top margin only, as on HN: HN's markup leaves
+   the first paragraph as a bare text node (`first<p>second<p>third`), which
+   a `p + p` rule can't see, and a top-only margin means the last paragraph
+   never adds an unbalanced gap. Links use a subtle accent-tinted pill with a
+   bottom border for high contrast in both themes. */
 .comment-content {
   font-size: 14.5px;
   line-height: 1.62;
@@ -144,11 +145,7 @@ html.dark { color-scheme: dark; }
 }
 
 .comment-content p {
-  margin: 0;
-}
-
-.comment-content p + p {
-  margin-top: 0.75em;
+  margin: 0.75em 0 0;
 }
 
 .comment-content a {
