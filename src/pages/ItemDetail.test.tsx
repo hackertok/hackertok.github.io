@@ -3,7 +3,7 @@ import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { render } from '../test/test-utils';
 import { Routes, Route } from 'react-router';
 import { ItemDetail } from './ItemDetail';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse, delay } from 'msw';
 import { server } from '../mocks/server';
 import { hnSdk } from '../api/hnSdk';
 import { ALGOLIA_API } from '../config/api';
@@ -71,6 +71,15 @@ describe('ItemDetail', () => {
     expect(screen.getByText('30 points')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Poll: Ban Polls\?/ })).toHaveAttribute('href', '/item/126809');
     expect(document.title).toBe("Yes, ban them I'm tired of polls | HackerTok");
+  });
+
+  it('does not say "No comments yet." while the comments load', async () => {
+    server.use(http.get(`${ALGOLIA_API}/search`, () => delay('infinite')));
+    renderItemDetail(12345);
+
+    await screen.findByRole('heading', { level: 1 });
+
+    expect(screen.queryByText('No comments yet.')).not.toBeInTheDocument();
   });
 
   describe('comments that keep failing', () => {
