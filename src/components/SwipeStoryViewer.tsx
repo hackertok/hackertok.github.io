@@ -172,8 +172,9 @@ export function SwipeStoryViewerCore({
       : baseStories;
     
     // Also include injectedStory in the list (for swiping back to it)
-    // but only if it's not already the firstStory
-    if (injectedStory && firstStory !== injectedStory) {
+    // but only if it's not already the firstStory. By id: once the feed loads
+    // its own copy of the anchored story, that copy is firstStory.
+    if (injectedStory && firstStory?.id !== injectedStory.id) {
       result = [result[0], injectedStory, ...result.slice(1).filter(s => s.id !== injectedStory.id)];
     }
     

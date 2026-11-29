@@ -313,6 +313,32 @@ describe('SwipeStoryViewerCore — swipe-position restore', () => {
     expect(renderedPanelIds()[0]).toBe('3');
   });
 
+  it('shows a linked out-of-feed story once after the feed loads its own copy', async () => {
+    vi.mocked(fetchItemOnly).mockResolvedValueOnce(createStoryItem({ id: 50 }));
+    const feed = [createStoryItem({ id: 1 }), createStoryItem({ id: 2 })];
+    const { rerender } = render(
+      <SwipeStoryViewerCore {...baseProps} stories={feed} initialItemId="50" backState={{ from: 'top' }} />,
+    );
+    await waitFor(() => expect(renderedPanelIds()).toEqual(['50', '1', '2']));
+    // Touches are ignored while the landing jump settles.
+    await act(() => new Promise(resolve => setTimeout(resolve, 60)));
+    swipeToNext();
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('1');
+
+    // The swipe moved the URL to story 1, and a later page brought story 50
+    // into the feed.
+    rerender(
+      <SwipeStoryViewerCore
+        {...baseProps}
+        stories={[...feed, createStoryItem({ id: 50 })]}
+        initialItemId="1"
+        backState={{ from: 'top' }}
+      />,
+    );
+
+    expect(renderedPanelIds()).toEqual(['50', '1', '2']);
+  });
+
   it('persists a snapshot of the current story when the page hides', () => {
     const stories = [
       createStoryItem({ id: 1, title: 'A' }),
