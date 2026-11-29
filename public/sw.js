@@ -34,8 +34,9 @@ const MAX_RUNTIME_ENTRIES = 64;
 
 // How long a navigation waits on the network before falling back to the cached
 // shell. Bounds "lie-fi" launches (connected but stalled) that would otherwise
-// hang on the browser's own ~30–60s timeout. The request is NOT abandoned at the
-// cutoff — it keeps running to refresh the shell for the next launch.
+// hang on the browser's own ~30–60s timeout. The request is not abandoned at the
+// cutoff, so a late response can still refresh the shell for the next launch,
+// but that's best-effort: Chromium cancels it once the cached shell is served.
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Static shell precached up-front. The build's hashed JS/CSS can't be listed here
@@ -90,16 +91,38 @@ async function trimCache(cache, maxEntries) {
   }
 }
 
+// Cache every /assets/* bundle a shell references that isn't cached yet. Rejects if
+// any can't be fetched (addAll is all-or-nothing), so a shell is never adopted
+// unless it can boot offline.
+async function cacheShellAssets(html) {
+  const assets = new Set(Array.from(html.matchAll(/["'](\/assets\/[^"']+)["']/g), (m) => m[1]));
+  const missing = [];
+  for (const url of assets) {
+    if (!(await caches.match(url, { ignoreVary: true }))) missing.push(url);
+  }
+  if (!missing.length) return;
+  const runtime = await caches.open(RUNTIME_CACHE);
+  await runtime.addAll(missing);
+  await trimCache(runtime, MAX_RUNTIME_ENTRIES);
+}
+
 // Network-first navigation, bounded by NETWORK_TIMEOUT_MS, falling back to the
 // cached shell. Online users get the freshest index.html (and its newest hashed
 // bundles); offline / lie-fi users get the cached shell promptly.
 async function navigate(event) {
   const { request } = event;
   const network = fetch(request);
+  // A 5xx (a Pages/CDN outage) counts as a network failure, so a working cached
+  // shell wins over an error page. 4xx passes through: unknown paths get Pages'
+  // 404.html, which redirects to the hash route.
+  const usable = network.then((response) => {
+    if (response.status >= 500) throw new Error(`nav-${response.status}`);
+    return response;
+  });
 
   // Refresh the offline shell only from a genuine root navigation. GitHub Pages
-  // serves unknown paths (e.g. a shared /item/123 deep link) as 404.html with a
-  // 200, so caching a non-root document here would poison the shell. Only `/` is
+  // answers unknown paths (e.g. a shared /item/123 deep link) with 404.html, so
+  // caching a non-root document here would poison the shell. Only `/` is
   // guaranteed to be the real index.html.
   const refreshShell = (response) => {
     if (new URL(request.url).pathname !== '/' || !response.ok) return undefined;
@@ -110,25 +133,34 @@ async function navigate(event) {
     // the shell silently never refreshes (it would then stay pinned to an old build
     // across app-only deploys until its hashed bundles get evicted).
     const copy = response.clone();
-    return caches.open(SHELL_CACHE).then((cache) => cache.put(OFFLINE_SHELL, copy));
+    const html = response.clone();
+    // Swap the shell only after every bundle it references is cached: the new HTML
+    // can land before (or, on the timeout path, without) the page fetching its new
+    // hashed bundles, and an offline launch of a shell whose bundles aren't cached
+    // is a blank screen.
+    return html
+      .text()
+      .then(cacheShellAssets)
+      .then(() => caches.open(SHELL_CACHE))
+      .then((cache) => cache.put(OFFLINE_SHELL, copy));
   };
 
   try {
     const response = await Promise.race([
-      network,
+      usable,
       new Promise((_, reject) => setTimeout(() => reject(new Error('nav-timeout')), NETWORK_TIMEOUT_MS)),
     ]);
     event.waitUntil(Promise.resolve(refreshShell(response)).catch(() => {}));
     return response;
   } catch {
-    // Timed out or the network failed. Serve the cached shell if we have one; on a
-    // brand-new install whose precache hasn't landed yet, fall through to the
-    // still-running network request.
+    // Timed out, the network failed, or the server returned a 5xx. Serve the cached
+    // shell if we have one; on a brand-new install whose precache hasn't landed yet,
+    // fall through to the still-running network request (a 5xx page included).
     const cached =
       (await caches.match(OFFLINE_SHELL, { ignoreVary: true })) || (await caches.match('/', { ignoreVary: true }));
     if (!cached) return network;
-    // Keep the slow request alive: a late success still refreshes the shell for the
-    // next launch. Swallow its rejection (offline) to avoid an unhandled rejection.
+    // Keep the slow request alive: a late success can still refresh the shell for
+    // the next launch. Swallow its rejection (offline) to avoid an unhandled rejection.
     event.waitUntil(
       network
         .then((response) => refreshShell(response))

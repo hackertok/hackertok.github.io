@@ -76,6 +76,44 @@ test.describe('PWA offline app shell', () => {
     expect(controlled).toBe(true);
   });
 
+  test('boots from the cached shell when the server answers with a 5xx', async ({ page, context, baseURL }) => {
+    await setupApiMocks(page);
+    await page.goto('/');
+    await waitForSwControl(page);
+    await waitForCachedBundle(page);
+
+    // A GitHub Pages / CDN outage. Everything the app needs is cached.
+    await context.route(`${baseURL}/`, (route) => route.fulfill({ status: 503, body: 'Service Unavailable' }));
+    await page.reload();
+
+    await expect(page.locator('header').first()).toBeVisible();
+  });
+
+  test("keeps the cached shell when a new build's bundles fail to download", async ({ page, context, baseURL }) => {
+    await setupApiMocks(page);
+    await page.goto('/');
+    await waitForSwControl(page);
+    await waitForCachedBundle(page);
+
+    // A deploy ships a new page whose bundles never arrive (the connection
+    // drops mid-download).
+    const html = await (await page.request.get('/')).text();
+    const nextBuild = html.replaceAll('/assets/', '/assets/next-');
+    await context.route(`${baseURL}/`, (route) => route.fulfill({ contentType: 'text/html', body: nextBuild }));
+    await context.route('**/assets/next-*', (route) => route.abort());
+    await page.reload();
+    // Give the SW time to finish with the new page.
+    await page.waitForTimeout(1000);
+    await context.unrouteAll();
+
+    // The next launch is offline: the shell it gets has to be one whose bundles
+    // are cached, or the screen stays blank.
+    await context.setOffline(true);
+    await page.reload();
+
+    await expect(page.locator('header').first()).toBeVisible();
+  });
+
   test('shows the offline bar on a cold reload when navigator.onLine wrongly reports online, then clears it on reconnect', async ({ page, context }) => {
     await setupApiMocks(page);
 
