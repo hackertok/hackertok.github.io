@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useInfiniteStories } from './useInfiniteStories';
 import { setCachedFeed, getCachedFeed, clearFeedCache } from '../utils/feedCache';
-import { clearListSessionState } from '../utils/itemCache';
+import { clearListSessionState, saveListSessionState } from '../utils/itemCache';
 import { createStoryItem } from '../test/factories';
 import { server } from '../mocks/server';
 import { hnSdk } from '../api/hnSdk';
@@ -104,11 +104,32 @@ describe('useInfiniteStories', () => {
   it('keeps a stale cache stale when saving the session', () => {
     const hourAgo = Date.now() - 60 * 60 * 1000;
     setCachedFeed('top', [1, 2, 3].map(id => createStoryItem({ id })), hourAgo);
+    saveListSessionState('top', {
+      scrollY: 0, storyIds: [1, 2, 3], position: 1, seenIds: new Set([1, 2, 3]), hasMore: true, phase: 'firebase',
+    });
     const { result } = renderHook(() => useInfiniteStories('top'));
+    expect(result.current.isFromSession).toBe(true);
 
     act(() => result.current.saveSessionState(0));
 
     expect(getCachedFeed('top')).toMatchObject({ timestamp: hourAgo, isStale: true });
+  });
+
+  it('refreshes, rather than repeats, a cached feed left before its refresh landed', async () => {
+    // The live front page (1–20) is the one cached.
+    setCachedFeed('top', Array.from({ length: 20 }, (_, i) => createStoryItem({ id: i + 1 })));
+    const first = renderHook(() => useInfiniteStories('top'));
+    // Opening a story while offline, or before the refresh comes back.
+    act(() => first.result.current.saveSessionState(0));
+    first.unmount();
+
+    const { result } = renderHook(() => useInfiniteStories('top'));
+    expect(result.current.isFromCache).toBe(true);
+    await act(() => result.current.loadMore());
+
+    const ids = result.current.stories.map(s => s.id);
+    expect(ids).toHaveLength(20);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it.each<FeedType>(['best', 'newest'])('stops at the end of the %s list', async (type) => {
