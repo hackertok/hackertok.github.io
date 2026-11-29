@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { useItemWithComments } from './useItemWithComments';
@@ -803,6 +803,36 @@ describe('useItemWithComments', () => {
 
         release!();
         await waitFor(() => expect(result.current.comments).toHaveLength(1));
+        expect(isPriorityFetchActive()).toBe(false);
+      });
+
+      it('is released when a deferred panel unmounts with its fetch still stalled', async () => {
+        let release: (() => void) | undefined;
+        // A request left hanging would hand its thread to later tests.
+        onTestFinished(() => release?.());
+        server.use(
+          http.get(`${ALGOLIA_API}/search`, async () => {
+            await new Promise<void>(resolve => { release = resolve; });
+            return oneHit();
+          })
+        );
+        const { rerender, unmount } = renderHook(
+          ({ deferComments }) => useItemWithComments(12345, { initialItem: testItem, deferComments }),
+          { wrapper: networkWrapper, initialProps: { deferComments: false } }
+        );
+        await waitFor(() => expect(release).toBeDefined());
+        expect(isPriorityFetchActive()).toBe(true);
+
+        // Swiped two panels away: the fetch carries on in the background.
+        rerender({ deferComments: true });
+        expect(isPriorityFetchActive()).toBe(true);
+
+        unmount();
+        expect(isPriorityFetchActive()).toBe(false);
+
+        // The orphaned fetch still lands in the cache, for a swipe back.
+        release!();
+        await waitFor(() => expect(getCachedItem(12345)?.comments).toHaveLength(1));
         expect(isPriorityFetchActive()).toBe(false);
       });
     });

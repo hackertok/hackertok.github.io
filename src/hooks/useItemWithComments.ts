@@ -139,7 +139,11 @@ export function useItemWithComments(itemId: number | string, { initialItem = nul
     // Captured for cleanup: lets us detect itemId changes when the effect re-runs.
     const effectItemId = itemId;
     if (deferComments) {
-      return;
+      // A fetch left running by the skipped cleanup holds the priority slot
+      // until it settles, which may be never. Give it up if this panel
+      // unmounts or moves to another item first.
+      const releasePriority = releasePriorityRef.current;
+      return () => releasePriority?.();
     }
     
     const cached = getCachedItem(itemId);
