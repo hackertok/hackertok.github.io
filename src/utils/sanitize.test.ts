@@ -326,6 +326,20 @@ describe('sanitizeHtml', () => {
       const result = sanitizeHtml('user@.example.com');
       expect(result).not.toContain('mailto:');
     });
+
+    it('does not turn an scp-style git remote into a mailto link', () => {
+      const result = sanitizeHtml('Clone git@github.com:user/repo.git and run it');
+      expect(result).not.toContain('mailto:');
+      expect(sanitizeHtml('Mail user@example.com: I reply fast')).toContain('href="mailto:user@example.com"');
+    });
+
+    it('links an email next to a long unbroken token without stalling', () => {
+      const hash = 'a1'.repeat(30_000);
+      const start = performance.now();
+      const result = sanitizeHtml(`sha ${hash} from dev@example.com`);
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(result).toContain('href="mailto:dev@example.com"');
+    });
   });
 
   describe('attribute filtering', () => {

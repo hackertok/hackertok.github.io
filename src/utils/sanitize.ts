@@ -311,8 +311,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 // so "(see https://x.com/Foo_(bar))" links "https://x.com/Foo_(bar)".
 // The email branch requires alphanumeric segments separated by
 // dots/special chars — rejecting leading/trailing/consecutive dots
-// and bare-special-char local parts (e.g. `.@`, `..@`, `%@`).
-const LINKABLE = /(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>.,;:!?'"()\]}>]|\([^\s<>()]*\))|[a-zA-Z0-9]+(?:[._%+-][a-zA-Z0-9]+)*@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*\.[a-zA-Z]{2,})/g;
+// and bare-special-char local parts (e.g. `.@`, `..@`, `%@`). It only
+// starts where a local part could start: retrying from every character of
+// a long run with no `@` (a hash, a base64 blob) is quadratic and froze the
+// page for seconds. It also refuses an address followed by `:path`, which
+// is an scp-style git remote (`git@github.com:user/repo.git`), not an email.
+const LINKABLE = /(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>.,;:!?'"()\]}>]|\([^\s<>()]*\))|(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9]+(?:[._%+-][a-zA-Z0-9]+)*@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}(?!\w|:[\w/~]))/g;
 
 function autoLinkUrls(html: string): string {
   if (typeof document === 'undefined') return html;
