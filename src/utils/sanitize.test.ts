@@ -328,9 +328,16 @@ describe('sanitizeHtml', () => {
     });
 
     it('does not turn an scp-style git remote into a mailto link', () => {
-      const result = sanitizeHtml('Clone git@github.com:user/repo.git and run it');
-      expect(result).not.toContain('mailto:');
+      for (const remote of ['git@github.com:user/repo.git', 'git@gitlab.example.com:u/r.git', 'ssh://git@ssh.github.com:443/u/r.git']) {
+        expect(sanitizeHtml(`Clone ${remote} and run it`)).not.toContain('mailto:');
+      }
       expect(sanitizeHtml('Mail user@example.com: I reply fast')).toContain('href="mailto:user@example.com"');
+    });
+
+    it('links an email glued to leading or trailing punctuation', () => {
+      expect(sanitizeHtml('Email me at --name@gmail.com')).toContain('href="mailto:name@gmail.com"');
+      expect(sanitizeHtml('_foo@bar.com')).toContain('href="mailto:foo@bar.com"');
+      expect(sanitizeHtml('user@example.com_')).toContain('href="mailto:user@example.com"');
     });
 
     it('links an email next to a long unbroken token without stalling', () => {
