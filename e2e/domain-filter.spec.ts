@@ -268,6 +268,13 @@ test.describe('Domain Filter - Mobile Swipe', () => {
     });
   });
 
+  test('treats a domain of only dots as no domain', async ({ page }) => {
+    await page.goto('/#/from/.');
+
+    await expect(page.getByRole('heading', { name: 'No domain specified' })).toBeVisible();
+    await expect(page.getByTestId('swipe-container')).toHaveCount(0);
+  });
+
   test('updates URL to /item/:id and carries fromDomain state on swipe', async ({ page }) => {
     await page.goto('/#/from/example.com');
 

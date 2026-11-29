@@ -21,15 +21,16 @@ import { fetchItemOnly } from './api/hn';
 import { readSwipePosition } from './utils/swipePosition';
 import type { FeedType, LocationState, SwipePosition } from './types';
 
-// Falls through to the desktop list when the URL has no domain (empty `/from/`)
-// so the "No domain specified" fallback in DomainStories handles it consistently
-// on both platforms.
+// Falls through to the desktop list when the URL has no domain (empty `/from/`,
+// or one that canonicalizes to nothing, like `/from/.`) so the "No domain
+// specified" fallback in DomainStories handles it consistently on both
+// platforms.
 function MobileDomainStoriesWrapper() {
   const params = useParams();
   const domain = params['*'] ?? '';
   const canSwipe = useCanSwipe();
 
-  if (canSwipe && domain) {
+  if (canSwipe && canonicalizeDomain(domain)) {
     // key={domain} forces a clean remount on domain change so the hook's lazy
     // useState init re-reads the module-level cache for the new domain.
     return <SwipeDomainStoryViewer key={domain} domain={domain} />;
