@@ -6,7 +6,8 @@ import type { AddressInfo } from 'node:net';
 
 /**
  * PWA updates: a release that changes sw.js installs the new worker into the
- * same caches the running one boots from.
+ * same caches the running one boots from, and an app-only release replaces the
+ * offline shell only once its bundles are cached.
  *
  * The browser fetches the new sw.js itself, which context.route() can't
  * intercept, so these tests serve dist/ (built by the webServer) from a local
@@ -25,6 +26,9 @@ test.use({
 interface NextRelease {
   bundles: 'ok' | 'fail';
   bumpVersion?: boolean;
+  // An app-only release: sw.js is unchanged and the page is cacheable for 10
+  // minutes, as on GitHub Pages.
+  appOnly?: boolean;
 }
 
 const DIST = path.resolve('dist');
@@ -48,19 +52,19 @@ async function serveDist() {
 
   server = http.createServer((req, res) => {
     let pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-    const send = (body: string | Buffer, type: string) => {
-      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
+    const send = (body: string | Buffer, type: string, cacheControl = 'no-cache') => {
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cacheControl });
       res.end(body);
     };
     if (pathname === '/sw.js') {
-      if (!next) return send(sw, TYPES['.js']);
+      if (!next || next.appOnly) return send(sw, TYPES['.js']);
       const nextSw = next.bumpVersion
         ? sw.replace(/const VERSION = '([^']+)'/, "const VERSION = '$1-next'")
         : `${sw}\n// next release\n`;
       return send(nextSw, TYPES['.js']);
     }
     if (next && !next.bumpVersion && (pathname === '/' || pathname === '/index.html')) {
-      return send(html.replaceAll('/assets/', '/assets/next-'), TYPES['.html']);
+      return send(html.replaceAll('/assets/', '/assets/next-'), TYPES['.html'], next.appOnly ? 'max-age=600' : undefined);
     }
     if (pathname.startsWith('/assets/next-')) {
       if (next?.bundles !== 'ok') return res.destroy();
@@ -126,6 +130,23 @@ test.describe('PWA updates', () => {
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('header').first()).toBeVisible();
+  });
+
+  test("boots offline after visiting a release whose bundles didn't download", async ({ page, context }) => {
+    const site = await serveDist();
+    await installOnFirstVisit(page, site.url);
+
+    // Visiting it online puts the new page in the browser's HTTP cache, but its
+    // bundles never arrive, so the offline shell stays on the working build.
+    site.ship({ bundles: 'fail', appOnly: true });
+    await page.reload();
+
+    // A launch, not a reload: a reload would revalidate the page anyway.
+    await context.setOffline(true);
+    await page.close();
+    const launch = await context.newPage();
+    await launch.goto(site.url);
+    await expect(launch.locator('header').first()).toBeVisible();
   });
 
   test("adopts an update's shell once its bundles are cached", async ({ page, context }) => {

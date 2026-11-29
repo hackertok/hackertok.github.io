@@ -141,7 +141,10 @@ async function cacheShellAssets(html) {
 // bundles); offline / lie-fi users get the cached shell promptly.
 async function navigate(event) {
   const { request } = event;
-  const network = fetch(request);
+  // Revalidate rather than trust the HTTP cache: GitHub Pages' max-age=600 would
+  // otherwise hand an offline launch a just-deployed index.html whose bundles
+  // never downloaded (a blank screen) instead of the cached shell.
+  const network = fetch(request, { cache: 'no-cache' });
   // A 5xx (a Pages/CDN outage) counts as a network failure, so a working cached
   // shell wins over an error page. 4xx passes through: unknown paths get Pages'
   // 404.html, which redirects to the hash route.
