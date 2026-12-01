@@ -538,7 +538,8 @@ describe('StoryCard', () => {
 
     it("keeps the opened story's prefetch running after the list unmounts and cancels the rest", async () => {
       const prefetch = vi.spyOn(hn, 'prefetchItemComments').mockReturnValue(new Promise(() => { /* in flight */ }));
-      const other = createStoryItem({ id: 222 });
+      // A fixed count: a random one like 142 would also match /42 comments/.
+      const other = createStoryItem({ id: 222, commentCount: 7 });
       render(
         <Routes>
           <Route path="/" element={<><StoryCard story={mockStory} /><StoryCard story={other} index={1} /></>} />

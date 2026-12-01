@@ -12,6 +12,7 @@ import {
   VIEWED_DETAIL_TIMES_KEY,
 } from '../utils/viewedItems';
 import { saveSwipePosition, readSwipePosition } from '../utils/swipePosition';
+import { saveListSessionState } from '../utils/itemCache';
 import { fetchItemOnly, fetchTopStories } from '../api/hn';
 import type * as HnApi from '../api/hn';
 import type { LocationState } from '../types';
@@ -831,6 +832,16 @@ describe('SwipeStoryViewer — opening a feed from an old cache', () => {
     render(<SwipeStoryViewer type="top" />);
 
     await waitFor(() => expect(activePanel()).toHaveAttribute('data-item-id', '1'));
+  });
+
+  it('refreshes a feed whose list was saved before its refresh landed', async () => {
+    saveListSessionState('top', {
+      scrollY: 0, storyIds: cachedIds, position: 0, seenIds: [], hasMore: true, phase: 'firebase', stale: true,
+    });
+    vi.mocked(fetchTopStories).mockResolvedValue([13, ...cachedIds].map(id => createStoryItem({ id })));
+    render(<SwipeStoryViewer type="top" />);
+
+    await waitFor(() => expect(activePanel()).toHaveAttribute('data-item-id', '13'));
   });
 
   it('shows the cache once the app goes offline, where the refresh never settles', () => {

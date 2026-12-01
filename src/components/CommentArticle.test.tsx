@@ -225,14 +225,14 @@ describe('CommentArticle', () => {
     it('renders an OP badge when storyAuthor matches comment.author', () => {
       renderArticle({ storyAuthor: 'patio11' });
 
-      expect(screen.getByLabelText('Original poster')).toBeInTheDocument();
-      expect(screen.getByText('OP')).toBeInTheDocument();
+      expect(screen.getByText('Original poster')).toBeInTheDocument();
+      expect(screen.getByText('OP')).toHaveAttribute('aria-hidden', 'true');
     });
 
     it('does not render an OP badge when storyAuthor differs from comment.author', () => {
       renderArticle({ storyAuthor: 'someone-else' });
 
-      expect(screen.queryByLabelText('Original poster')).not.toBeInTheDocument();
+      expect(screen.queryByText('Original poster')).not.toBeInTheDocument();
       expect(screen.queryByText('OP')).not.toBeInTheDocument();
     });
 

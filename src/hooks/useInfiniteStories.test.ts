@@ -120,11 +120,11 @@ describe('useInfiniteStories', () => {
     setCachedFeed('top', Array.from({ length: 20 }, (_, i) => createStoryItem({ id: i + 1 })));
     const first = renderHook(() => useInfiniteStories('top'));
     // Opening a story while offline, or before the refresh comes back.
-    act(() => first.result.current.saveSessionState(0));
+    act(() => first.result.current.saveSessionState(700));
     first.unmount();
 
     const { result } = renderHook(() => useInfiniteStories('top'));
-    expect(result.current.isFromCache).toBe(true);
+    expect(result.current).toMatchObject({ isFromSession: true, isFromCache: true, initialScrollY: 700 });
     await act(() => result.current.loadMore());
 
     const ids = result.current.stories.map(s => s.id);

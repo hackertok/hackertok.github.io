@@ -39,7 +39,7 @@ export function StoryList({ type }: { type: FeedType }) {
   }, [isFromSession, initialScrollY, stories.length]);
 
   useEffect(() => {
-    if (isFromSession) return; // Don't refetch on back navigation.
+    if (isFromSession && !isFromCache) return; // Don't refetch on back navigation.
 
     // The `!error` guard prevents an infinite retry loop: without it,
     // loadMore() sets loading→true then error→msg then loading→false,
