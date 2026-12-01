@@ -757,7 +757,7 @@ export function SwipeStoryViewer({ type, initialItemId }: SwipeStoryViewerProps)
   // reader has swiped far: the stories they've reached, the one on screen
   // included, stay, and the rest are replaced.
   useEffect(() => {
-    if (isFromSession) return;
+    if (isFromSession && !isFromCache) return;
     if (isFromCache && !loading && !error) {
       void loadMore().catch(() => { /* error state set internally */ });
     }

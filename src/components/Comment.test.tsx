@@ -122,15 +122,15 @@ describe('Comment', () => {
     it('renders an OP badge when storyAuthor matches comment.author', () => {
       render(<Comment comment={mockComment} storyAuthor="testuser" />);
 
-      // aria-label="Original poster" for screen readers, visible "OP" for sighted users.
-      expect(screen.getByLabelText('Original poster')).toBeInTheDocument();
-      expect(screen.getByText('OP')).toBeInTheDocument();
+      // Screen readers get "Original poster" as text; the visible "OP" is hidden from them.
+      expect(screen.getByText('Original poster')).toBeInTheDocument();
+      expect(screen.getByText('OP')).toHaveAttribute('aria-hidden', 'true');
     });
 
     it('does not render an OP badge when storyAuthor differs from comment.author', () => {
       render(<Comment comment={mockComment} storyAuthor="someone-else" />);
 
-      expect(screen.queryByLabelText('Original poster')).not.toBeInTheDocument();
+      expect(screen.queryByText('Original poster')).not.toBeInTheDocument();
       expect(screen.queryByText('OP')).not.toBeInTheDocument();
     });
 
@@ -150,7 +150,7 @@ describe('Comment', () => {
         });
         render(<Comment comment={comment} storyAuthor={storyAuthor} />);
 
-        expect(screen.queryByLabelText('Original poster')).not.toBeInTheDocument();
+        expect(screen.queryByText('Original poster')).not.toBeInTheDocument();
       },
     );
 

@@ -6,14 +6,17 @@ import { metaPillClass } from '../lib/classes';
 
 /**
  * OP badge wrapper — badge as sibling keeps link's accessible name clean.
+ * Screen readers get "Original poster" as text: `aria-label` isn't allowed
+ * on a plain span, so the visible "OP" is hidden from them instead.
  */
 export function OpWrap({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       {children}
-      <span className="op-badge" data-is-op="true" aria-label="Original poster">
+      <span className="op-badge" data-is-op="true" aria-hidden="true">
         OP
       </span>
+      <span className="sr-only">Original poster</span>
     </span>
   );
 }

@@ -35,7 +35,9 @@ function getInitialState(type: FeedType): InitialState {
       if (stories.length >= sessionState.storyIds.length * 0.8) {
         return {
           stories,
-          isFromCache: false, // Don't revalidate - we're coming back
+          // Coming back skips the refresh, unless the list was left before its
+          // refresh landed: then it's still the cache, with the cursor at 0.
+          isFromCache: sessionState.stale === true,
           isFromSession: true,
           sessionState, // Pass along for scroll restoration
         };
@@ -261,14 +263,9 @@ export function useInfiniteStories(type: FeedType = 'top') {
   const saveSessionState = useCallback((scrollY = window.scrollY) => {
     if (stories.length === 0) return;
 
-    // A cached list that was never refreshed has no cursor or seenIds to go
-    // with it: restored, it would skip the refresh and its next page would
-    // repeat the front page. Coming back refreshes it like a fresh visit.
-    if (hasStaleCacheRef.current) {
-      clearListSessionState(type);
-      return;
-    }
-    
+    // A cached list that was never refreshed is saved as stale: coming back
+    // restores its scroll but still refreshes it, so its next page can't
+    // repeat the front page.
     saveListSessionState(type, {
       scrollY,
       storyIds: stories.map(s => s.id),
@@ -276,6 +273,7 @@ export function useInfiniteStories(type: FeedType = 'top') {
       seenIds: [...seenIdsRef.current],
       hasMore,
       phase: phaseRef.current,
+      stale: hasStaleCacheRef.current,
     });
     
     // Also update the stories cache with current full list (for session

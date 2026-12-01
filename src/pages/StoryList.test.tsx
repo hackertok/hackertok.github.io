@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Routes, Route, useNavigate } from 'react-router';
 import { render, screen, waitFor, act, fireEvent } from '../test/test-utils';
 import { MobileStoryRoute } from '../App';
+import { StoryList } from './StoryList';
 import { hnSdk } from '../api/hnSdk';
 import { __resetFetchCachesForTests } from '../api/hn';
 import { saveListSessionState, getListSessionState } from '../utils/itemCache';
@@ -60,5 +61,20 @@ describe('StoryList on the feed routes', () => {
 
     expect(screen.getAllByTestId('story-card')).toHaveLength(50);
     expect(getListSessionState('best')?.storyIds).toHaveLength(50);
+  });
+
+  it('restores the scroll of a feed left before its refresh landed, and refreshes it', async () => {
+    const cached = ids.slice(0, 30).map(id => createStoryItem({ id, title: `Cached ${id}` }));
+    setCachedFeed('best', cached);
+    saveListSessionState('best', {
+      scrollY: 700, storyIds: cached.map(s => s.id), position: 0, seenIds: [], hasMore: true, stale: true,
+    });
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockReturnValue(undefined);
+
+    render(<StoryList type="best" />);
+
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Story 1000' })).toBeInTheDocument());
+    expect(screen.queryByRole('link', { name: 'Cached 1000' })).not.toBeInTheDocument();
+    expect(scrollTo).toHaveBeenCalledWith(0, 700);
   });
 });

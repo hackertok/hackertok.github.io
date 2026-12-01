@@ -154,6 +154,8 @@ export interface ListSessionState {
   seenIds: Set<number>;
   hasMore: boolean;
   phase?: 'firebase' | 'algolia';
+  /** Saved before the cached list it holds was ever refreshed. */
+  stale?: boolean;
 }
 
 export interface PrefetchResult {
