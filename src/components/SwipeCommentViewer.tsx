@@ -7,6 +7,7 @@ import { useAutoRetry } from '../hooks/useAutoRetry';
 import { useSiblingComments } from '../hooks/useSiblingComments';
 import { FullScreenComment, FullScreenCommentSkeletonPanel } from './FullScreenComment';
 import { StateView } from './StateView';
+import { SwipeNav } from './SwipeNav';
 import type { LocationState } from '../types';
 
 interface SwipeCommentViewerProps {
@@ -37,6 +38,9 @@ export function SwipeCommentViewer({ initialCommentId }: SwipeCommentViewerProps
     containerRef,
     currentIndex,
     resetToIndex,
+    step,
+    hasPrevious,
+    hasNext,
   } = useSwipeScroll({
     itemCount: siblingIds.length,
     initialIndex,
@@ -153,41 +157,66 @@ export function SwipeCommentViewer({ initialCommentId }: SwipeCommentViewerProps
 
   // The shown panel and the swipe's next stops each way.
   const windowIndexes = new Set([shownIndex]);
-  for (const step of [-1, 1]) {
+  for (const direction of [-1, 1]) {
     let stops = 0;
-    for (let index = shownIndex + step; stops < VIRTUALIZE_BUFFER && index >= 0 && index < siblingIds.length; index += step) {
+    for (let index = shownIndex + direction; stops < VIRTUALIZE_BUFFER && index >= 0 && index < siblingIds.length; index += direction) {
       if (isSkipped(index)) continue;
       windowIndexes.add(index);
       stops++;
     }
   }
 
+  // Each panel's place among those a swipe can land on (skipped ones get 0).
+  const positions: number[] = [];
+  let shownCount = 0;
+  for (let index = 0; index < siblingIds.length; index++) {
+    positions.push(isSkipped(index) ? 0 : ++shownCount);
+  }
+
   // One container for the opening comment and the full list, and panels keyed
   // by id, so the comment on screen isn't mounted again when its siblings land.
   return (
-    <div
-      ref={containerRef}
-      className="swipe-snap-container"
-      data-testid="swipe-container"
-    >
-      {siblingIds.map((id, index) => {
-        const isWithinWindow = windowIndexes.has(index);
+    <>
+      <SwipeNav
+        noun="comment"
+        hasPrevious={hasPrevious}
+        hasNext={hasNext}
+        onStep={step}
+        announcement={scrollInitialized
+          ? `Comment ${positions[shownIndex]} of ${shownCount}${currentAuthor ? ` by ${currentAuthor}` : ''}`
+          : ''}
+        current={currentCommentId}
+      />
+      <div
+        ref={containerRef}
+        className="swipe-snap-container"
+        data-testid="swipe-container"
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="Comments"
+      >
+        {siblingIds.map((id, index) => {
+          const isWithinWindow = windowIndexes.has(index);
 
-        return (
-          <div
-            key={id}
-            className={isOpening ? 'swipe-snap-panel active' : 'swipe-snap-panel'}
-            data-testid="swipe-panel"
-            data-item-id={id}
-          >
-            {isWithinWindow ? (
-              <FullScreenComment commentId={id} onAuthorLoaded={handleAuthorLoaded} />
-            ) : (
-              <FullScreenCommentSkeletonPanel />
-            )}
-          </div>
-        );
-      })}
-    </div>
+          return (
+            <div
+              key={id}
+              className={isOpening ? 'swipe-snap-panel active' : 'swipe-snap-panel'}
+              data-testid="swipe-panel"
+              data-item-id={id}
+              role="group"
+              aria-roledescription="slide"
+              aria-label={positions[index] ? `Comment ${positions[index]} of ${shownCount}` : undefined}
+            >
+              {isWithinWindow ? (
+                <FullScreenComment commentId={id} onAuthorLoaded={handleAuthorLoaded} />
+              ) : (
+                <FullScreenCommentSkeletonPanel />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

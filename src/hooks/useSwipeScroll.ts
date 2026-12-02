@@ -11,6 +11,23 @@ const noop = () => undefined;
 const neverSkipped = () => false;
 
 /**
+ * A code block wider than its box (past a pixel of rounding) scrolls sideways
+ * itself, so swipes and arrow keys in it aren't steps.
+ */
+export function insideSidewaysScroller(element: Element | null | undefined): boolean {
+  const pre = element?.closest('pre');
+  return !!pre && pre.scrollWidth > pre.clientWidth + 1;
+}
+
+/** The panel one step from `from` lands on, past skipped ones; -1 beyond either end. */
+function adjacentIndex(from: number, direction: 1 | -1, itemCount: number, isSkipped: (index: number) => boolean): number {
+  for (let index = from + direction; index >= 0 && index < itemCount; index += direction) {
+    if (!isSkipped(index)) return index;
+  }
+  return -1;
+}
+
+/**
  * Settle curve for a committed swipe: starts at 1.5× its average speed
  * (`y1 / x1`) and arrives with zero slope, so the panel decelerates into rest.
  * `linear()` would say this better but isn't old enough to assume, and an
@@ -41,6 +58,15 @@ interface UseSwipeScrollResult {
    * around the one on screen.
    */
   resetToIndex: (index: number) => void;
+  /**
+   * Moves to the next (1) or previous (-1) panel as a committed swipe does,
+   * without the gesture: for screen readers, keyboards and switches. Does
+   * nothing at either end or while a swipe has the panels. Focus in the panel
+   * it leaves goes to the container, so Tab goes on into the panel it lands on.
+   */
+  step: (direction: 1 | -1) => void;
+  hasPrevious: boolean;
+  hasNext: boolean;
   isScrollingProgrammaticallyRef: React.MutableRefObject<boolean>;
 }
 
@@ -61,6 +87,7 @@ export function useSwipeScroll({
   const isDraggingRef = useRef(false);
   const updateScrollIndicatorRef = useRef<() => void>(noop);
   const syncObservedPanelRef = useRef<() => void>(noop);
+  const stepRef = useRef<(direction: 1 | -1) => void>(noop);
 
   // Scroll position map: saves scrollY per panel index
   const scrollMapRef = useRef<Map<number, number>>(new Map());
@@ -235,6 +262,10 @@ export function useSwipeScroll({
     setCurrentIndex(index);
     activatePanel(index);
   }, [activatePanel]);
+
+  const step = useCallback((direction: 1 | -1) => stepRef.current(direction), []);
+  const hasPrevious = enabled && adjacentIndex(currentIndex, -1, itemCount, isSkipped) >= 0;
+  const hasNext = enabled && adjacentIndex(currentIndex, 1, itemCount, isSkipped) >= 0;
 
   useEffect(() => {
     if (!enabled) return;
@@ -522,9 +553,7 @@ export function useSwipeScroll({
               return;
             }
 
-            // Conditional bail: scrollable <pre> with horizontal overflow
-            const scrollable = el?.closest('pre') as HTMLElement | null;
-            if (scrollable && scrollable.scrollWidth > scrollable.clientWidth + 1) {
+            if (insideSidewaysScroller(el)) {
               touchActive = false;
               isDraggingRef.current = false;
               return;
@@ -545,12 +574,8 @@ export function useSwipeScroll({
             cachedPanelWidth = container.clientWidth || window.innerWidth;
             // Lock direction and determine target
             lockedDir = deltaX < 0 ? 'left' : 'right';
-            const step = lockedDir === 'left' ? 1 : -1;
-            targetIndex = currentIndexRef.current + step;
-            while (targetIndex >= 0 && targetIndex < itemCountRef.current && isSkippedRef.current(targetIndex)) {
-              targetIndex += step;
-            }
-            hasTarget = targetIndex >= 0 && targetIndex < itemCountRef.current;
+            targetIndex = adjacentIndex(currentIndexRef.current, lockedDir === 'left' ? 1 : -1, itemCountRef.current, isSkippedRef.current);
+            hasTarget = targetIndex >= 0;
           } else {
             // Vertical gesture — stop tracking
             touchActive = false;
@@ -814,6 +839,27 @@ export function useSwipeScroll({
       abortInterruptedSwipe();
     };
 
+    stepRef.current = (direction) => {
+      if (isSwiping || runningAnimations.length > 0) return;
+      const oldIndex = currentIndexRef.current;
+      const target = adjacentIndex(oldIndex, direction, itemCountRef.current, isSkippedRef.current);
+      if (target < 0) return;
+      scrollMapRef.current.set(oldIndex, window.scrollY);
+      currentIndexRef.current = target;
+      const incoming = container.children[target] as HTMLElement | undefined;
+      const outgoing = container.children[oldIndex] as HTMLElement | undefined;
+      // Hiding the panel focus is in would drop it to the top of the page, so
+      // it goes to the container, which outlives every panel (a loading one
+      // gives way to the stories it loads).
+      const hadFocus = !!outgoing?.contains(document.activeElement);
+      commitPanelSwap(incoming, outgoing, target);
+      if (hadFocus) {
+        container.tabIndex = -1;
+        container.focus({ preventScroll: true });
+        container.addEventListener('blur', () => container.removeAttribute('tabindex'), { once: true });
+      }
+    };
+
     container.addEventListener('touchstart', handleTouchStart, { passive: true });
     container.addEventListener('touchmove', handleTouchMove, { passive: true });
     // Mobile browsers can retarget the terminal touch event to the viewport
@@ -840,6 +886,7 @@ export function useSwipeScroll({
       pendingTimeouts.forEach(id => clearTimeout(id));
       isSuppressingScrollIndicatorRef.current = false;
       gestureId++;
+      stepRef.current = noop;
       document.body.classList.remove('is-swiping');
       delete container.dataset.swipeEnabled;
     };
@@ -851,6 +898,9 @@ export function useSwipeScroll({
     currentIndexRef,
     scrollToIndex,
     resetToIndex,
+    step,
+    hasPrevious,
+    hasNext,
     isScrollingProgrammaticallyRef,
   };
 }

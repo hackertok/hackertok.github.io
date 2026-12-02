@@ -15,6 +15,7 @@ import { useViewDwell } from '../hooks/useViewDwell';
 import { FEED_TYPE_TITLES } from '../config/feedTypes';
 import { FullScreenItem, FullScreenItemSkeletonPanel } from './FullScreenItem';
 import { StateView } from './StateView';
+import { SwipeNav } from './SwipeNav';
 import { errorMessage } from '../utils/errors';
 import type { StoryItem, FeedType, LocationState } from '../types';
 
@@ -223,6 +224,9 @@ export function SwipeStoryViewerCore({
     currentIndex,
     currentIndexRef,
     scrollToIndex,
+    step,
+    hasPrevious,
+    hasNext,
     isScrollingProgrammaticallyRef,
   } = useSwipeScroll({
     itemCount: panelCount,
@@ -663,61 +667,79 @@ export function SwipeStoryViewerCore({
   const VIRTUALIZE_BUFFER = 2;
   
   return (
-    <div 
-      ref={containerRef}
-      className="swipe-snap-container"
-      data-testid="swipe-container"
-    >
-      {mergedStories.map((story, index) => {
-        const distance = Math.abs(index - currentIndex);
-        const isWithinWindow = distance <= VIRTUALIZE_BUFFER;
-        // Current + adjacent panels are priority (fetch in parallel for smooth swiping)
-        const isPriority = distance <= 1;
-        // Far panels (distance > 1) defer comment fetch to reduce concurrent requests;
-        // the active panel (distance 0) is always priority, so it's never deferred.
-        const deferComments = distance > 1;
+    <>
+      <SwipeNav
+        noun="story"
+        hasPrevious={hasPrevious}
+        hasNext={hasNext}
+        onStep={step}
+        announcement={currentStory
+          ? `Story ${currentIndex + 1}: ${currentStory.title}`
+          : showErrorPanel ? 'Failed to load more stories' : 'Loading more stories'}
+        current={currentStory?.id ?? (showErrorPanel ? 'error' : 'loading')}
+      />
+      <div 
+        ref={containerRef}
+        className="swipe-snap-container"
+        data-testid="swipe-container"
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="Stories"
+      >
+        {mergedStories.map((story, index) => {
+          const distance = Math.abs(index - currentIndex);
+          const isWithinWindow = distance <= VIRTUALIZE_BUFFER;
+          // Current + adjacent panels are priority (fetch in parallel for smooth swiping)
+          const isPriority = distance <= 1;
+          // Far panels (distance > 1) defer comment fetch to reduce concurrent requests;
+          // the active panel (distance 0) is always priority, so it's never deferred.
+          const deferComments = distance > 1;
         
-        return (
-          <div 
-            key={story.id} 
-            className="swipe-snap-panel"
-            data-testid="swipe-panel"
-            data-item-id={story.id}
-          >
-            {isWithinWindow && (
-              <FullScreenItem
-                itemId={story.id}
-                initialItem={story}
-                isPriority={isPriority}
-                deferComments={deferComments}
-              />
-            )}
-          </div>
-        );
-      })}
+          return (
+            <div 
+              key={story.id} 
+              className="swipe-snap-panel"
+              data-testid="swipe-panel"
+              data-item-id={story.id}
+              role="group"
+              aria-roledescription="slide"
+              aria-label={`Story ${index + 1}`}
+            >
+              {isWithinWindow && (
+                <FullScreenItem
+                  itemId={story.id}
+                  initialItem={story}
+                  isPriority={isPriority}
+                  deferComments={deferComments}
+                />
+              )}
+            </div>
+          );
+        })}
       
-      {/* Loading indicator — only when online */}
-      {showLoadingPanel && (
-        <div className="swipe-snap-panel" data-testid="swipe-panel-loading">
-          <FullScreenItemSkeletonPanel />
-        </div>
-      )}
-
-      {/* Error panel at the end — only when online and retries exhausted.
-          `.active` sets display:block, so the centering lives on an inner box. */}
-      {showErrorPanel && (
-        <div className="swipe-snap-panel" data-testid="swipe-panel">
-          <div className="full-screen-state">
-            <StateView
-              variant="error"
-              title="Failed to load item"
-              description={error ?? undefined}
-              action={{ label: 'Try Again', onClick: () => { resetRetry(); void loadMore().catch(() => { /* error state set internally */ }); } }}
-            />
+        {/* Loading indicator — only when online */}
+        {showLoadingPanel && (
+          <div className="swipe-snap-panel" data-testid="swipe-panel-loading">
+            <FullScreenItemSkeletonPanel />
           </div>
-        </div>
-      )}
-    </div>
+        )}
+
+        {/* Error panel at the end — only when online and retries exhausted.
+            `.active` sets display:block, so the centering lives on an inner box. */}
+        {showErrorPanel && (
+          <div className="swipe-snap-panel" data-testid="swipe-panel">
+            <div className="full-screen-state">
+              <StateView
+                variant="error"
+                title="Failed to load item"
+                description={error ?? undefined}
+                action={{ label: 'Try Again', onClick: () => { resetRetry(); void loadMore().catch(() => { /* error state set internally */ }); } }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

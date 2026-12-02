@@ -355,6 +355,63 @@ describe('SwipeCommentViewer', () => {
     expect(document.querySelector('[data-item-id="3001"] .animate-pulse')).not.toBeNull();
   });
 
+  it('steps past a deleted sibling from the offscreen buttons, counting only the comments it can land on', async () => {
+    const items: Record<number, FirebaseItem> = {
+      ...defaultItems,
+      3001: { id: 3001, type: 'comment', deleted: true, parent: 12345, time: Math.floor(Date.now() / 1000) - 500 },
+      12345: { ...defaultItems[12345], kids: [1001, 3001, 1002, 1003, 1004] },
+    };
+    vi.spyOn(hnSdk, 'readItem').mockImplementation(async (id) => items[Number(id)] ?? null);
+
+    render(<SwipeCommentViewer initialCommentId="1001" />, {
+      initialEntries: [{ pathname: '/item/1001', state: { isComment: true } }],
+    });
+    const next = screen.getByRole('button', { name: 'Next comment' });
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Comment 2 of 4' })).toHaveAttribute('data-item-id', '1002');
+    });
+    expect(screen.getByRole('button', { name: 'Previous comment' })).toHaveAttribute('aria-disabled', 'true');
+    // The next stop loads ahead, so a step lands knowing who wrote it.
+    await waitFor(() => {
+      expect(document.querySelector('[data-item-id="1002"]')).toHaveTextContent('jgrahamc');
+    });
+
+    fireEvent.click(next);
+
+    expect(activePanelId()).toBe('1002');
+    expect(screen.getByRole('status').textContent).toBe('Comment 2 of 4 by jgrahamc');
+  });
+
+  it('says where a step landed once, not again when that comment turns out to be deleted', async () => {
+    const deleted: FirebaseItem = { id: 3001, type: 'comment', deleted: true, parent: 12345, time: Math.floor(Date.now() / 1000) - 500 };
+    let revealDeleted!: (item: FirebaseItem) => void;
+    const deletedRead = new Promise<FirebaseItem>(resolve => { revealDeleted = resolve; });
+    const items: Record<number, FirebaseItem> = {
+      ...defaultItems,
+      12345: { ...defaultItems[12345], kids: [1001, 3001, 1002, 1003, 1004] },
+    };
+    vi.spyOn(hnSdk, 'readItem').mockImplementation(async (id) => (Number(id) === 3001 ? deletedRead : items[Number(id)] ?? null));
+
+    render(<SwipeCommentViewer initialCommentId="1001" />, {
+      initialEntries: [{ pathname: '/item/1001', state: { isComment: true } }],
+    });
+    const next = screen.getByRole('button', { name: 'Next comment' });
+    await waitFor(() => {
+      expect(next).toHaveAttribute('aria-disabled', 'false');
+    });
+
+    fireEvent.click(next);
+    expect(activePanelId()).toBe('3001');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Comment 2 of 5');
+
+    revealDeleted(deleted);
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Comment 2 of 4' })).toHaveAttribute('data-item-id', '1002');
+    });
+    expect(status.textContent).toBe('Comment 2 of 5');
+  });
+
   it('stays on the comment it was opened on, without mounting it again, when its siblings load on a retry', async () => {
     let parentReads = 0;
     vi.spyOn(hnSdk, 'readItem').mockImplementation(async (id) => {
