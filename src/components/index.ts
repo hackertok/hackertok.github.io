@@ -1,5 +1,5 @@
 export { Header } from './Header';
-export { ItemDetailSkeleton } from './CommentSkeleton';
+export { CommentSkeletonTree, ItemArticleSkeleton } from './CommentSkeleton';
 export { ErrorBoundary } from './ErrorBoundary';
 export { PageStage } from './PageStage';
 export { InfiniteStoryListPage } from './InfiniteStoryListPage';

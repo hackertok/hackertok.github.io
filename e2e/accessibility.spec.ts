@@ -38,18 +38,19 @@ function attachIncomplete(results: AxeResults) {
  * parallel execution.
  *
  * On mobile, the homepage and item-detail routes render as a swipe
- * stack of `<FullScreenItem>` panels — each with its own `PageStage`
- * gated by `triggerWhen={isPriority}`. Only the active/visible panel
- * transitions; off-screen, low-priority panels intentionally stay in
- * the `'skeleton'` state to defer animation work. So we scope this
- * wait to the FIRST `.page-stage` (the leftmost / starting panel,
- * which is the only one axe sees with foreground content the user is
- * actually viewing). Non-priority panels keep their content at
- * `opacity: 0`, which axe-core's contrast checker correctly skips.
+ * stack of `<FullScreenItem>` panels — each with its own sibling
+ * header and comments `PageStage`s gated by `triggerWhen={isPriority}`.
+ * Only the active/visible panel transitions; off-screen, low-priority
+ * panels intentionally stay in the `'skeleton'` state to defer
+ * animation work. So we scope this wait to the FIRST `.page-stage` and
+ * its siblings (the leftmost / starting panel, which is the only one
+ * axe sees with foreground content the user is actually viewing).
+ * Non-priority panels keep their content at `opacity: 0`, which
+ * axe-core's contrast checker correctly skips.
  */
 async function waitForCascadeSettled(page: Page) {
   await expect(
-    page.locator('.page-stage').first().locator('.skeleton-overlay'),
+    page.locator('.page-stage').first().locator('xpath=..').locator('.page-stage > .skeleton-overlay'),
   ).toHaveCount(0);
 }
 
