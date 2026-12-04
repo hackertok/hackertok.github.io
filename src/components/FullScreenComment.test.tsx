@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, act } from '@testing-library/react';
 import { render } from '../test/test-utils';
 import { FullScreenComment } from './FullScreenComment';
 import { http, HttpResponse } from 'msw';
@@ -224,5 +224,32 @@ describe('FullScreenComment', () => {
     expect(screen.getByRole('button', { name: '1 reply' })).toBeInTheDocument();
     expect(replies.querySelector('.animate-pulse')).toBeNull();
     expect(screen.queryByText('No replies yet.')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { kind: 'a comment', seed: { author: 'patio11', text: 'Seeded from Firebase.' }, shown: 'Seeded from Firebase.' },
+    { kind: 'a deleted comment', seed: { author: '', text: '' }, shown: '[deleted]' },
+  ])('keeps $kind from initialData and offers to retry its replies', async ({ seed, shown }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.use(http.get(`${ALGOLIA_API}/items/:id`, () => new HttpResponse(null, { status: 503 })));
+
+    try {
+      render(<FullScreenComment commentId={1001} initialData={{ ...seed, createdAt: Date.now() }} />);
+
+      // The first load, then three retries 2s, 4s and 8s apart: about 14s.
+      // Throughout, the comment stays and its replies keep their skeleton.
+      for (let step = 0; step < 300 && !screen.queryByRole('button', { name: 'Retry' }); step++) {
+        const replies = screen.getByText(shown).closest('article')!.nextElementSibling!;
+        expect(replies.querySelector('.animate-pulse')).not.toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      }
+
+      expect(screen.getByText('Failed to load replies')).toBeInTheDocument();
+      expect(screen.getByText(shown)).toBeInTheDocument();
+      expect(screen.queryByText('Failed to load comment')).not.toBeInTheDocument();
+      expect(screen.queryByText('Comment deleted')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

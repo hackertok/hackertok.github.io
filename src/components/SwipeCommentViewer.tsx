@@ -12,10 +12,11 @@ import type { LocationState } from '../types';
 
 interface SwipeCommentViewerProps {
   initialCommentId: string;
+  initialComment?: LocationState['comment'];
 }
 
 /** Full-screen horizontal swipe comment viewer (mobile). */
-export function SwipeCommentViewer({ initialCommentId }: SwipeCommentViewerProps) {
+export function SwipeCommentViewer({ initialCommentId, initialComment }: SwipeCommentViewerProps) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -209,7 +210,11 @@ export function SwipeCommentViewer({ initialCommentId }: SwipeCommentViewerProps
               aria-label={positions[index] ? `Comment ${positions[index]} of ${shownCount}` : undefined}
             >
               {isWithinWindow ? (
-                <FullScreenComment commentId={id} onAuthorLoaded={handleAuthorLoaded} />
+                <FullScreenComment
+                  commentId={id}
+                  initialData={id === Number(initialCommentId) ? initialComment : undefined}
+                  onAuthorLoaded={handleAuthorLoaded}
+                />
               ) : (
                 <FullScreenCommentSkeletonPanel />
               )}
