@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { createFirebaseWsHandler, FIREBASE_WS_PATTERN, setupApiMocks } from './fixtures/api-mocks';
 import { ALGOLIA_API } from './fixtures/mock-data';
 
@@ -217,13 +217,155 @@ test.describe('Item Detail - Deep Nested Comments', () => {
     await expect(page.getByText('child_user')).not.toBeVisible();
     await expect(page.getByText('Grandchild reply')).not.toBeVisible();
   });
+
+  test('renders HN quotes as blockquotes and exposes a >= 24px rail plus Hide replies toggle', async ({ page }) => {
+    await setupApiMocks(page);
+
+    const now = Math.floor(Date.now() / 1000);
+
+    await page.route('**/search*', async (route) => {
+      const url = new URL(route.request().url());
+      const tags = url.searchParams.get('tags') || '';
+
+      if (tags.includes('comment') && tags.includes('story_12345')) {
+        await route.fulfill({
+          json: {
+            hits: [
+              { objectID: '4001', author: 'quoter', comment_text: 'From the press release:<p>&gt; Quoted claim</p><p>Counterpoint with https://example.com</p>', created_at_i: now - 3600, parent_id: 12345, story_id: 12345 },
+              { objectID: '4002', author: 'replier', comment_text: '[delayed]', created_at_i: now - 3000, parent_id: 4001, story_id: 12345 },
+              { objectID: '4003', author: 'lead_quoter', comment_text: '&gt; Opening quote<p>Seriously?</p>', created_at_i: now - 2400, parent_id: 12345, story_id: 12345 },
+              { objectID: '4004', author: 'plain_user', comment_text: 'Normal opening paragraph.', created_at_i: now - 1800, parent_id: 12345, story_id: 12345 },
+            ],
+            nbHits: 4,
+            page: 0,
+            nbPages: 1,
+            hitsPerPage: 30,
+          },
+        });
+        return;
+      }
+
+      await route.continue();
+    });
+
+    await page.goto('/#/item/12345');
+    const blockquote = page.locator('#comment-4001 .comment-content blockquote');
+    await expect(blockquote).toBeVisible({ timeout: 10000 });
+    await expect(blockquote).toHaveText('Quoted claim');
+
+    // A blockquote after HN's bare first text node must keep breathing room above and below.
+    const spacing = await blockquote.evaluate((bq) => {
+      const introBottom = bq.previousElementSibling!.getBoundingClientRect().bottom;
+      const bqRect = bq.getBoundingClientRect();
+      const nextTop = bq.nextElementSibling!.getBoundingClientRect().top;
+      return { above: bqRect.top - introBottom, below: nextTop - bqRect.bottom };
+    });
+    expect(spacing.above).toBeGreaterThanOrEqual(8);
+    expect(spacing.below).toBeGreaterThanOrEqual(8);
+
+    // A blockquote that opens a comment must not add extra top margin over a normal comment.
+    const openingGaps = await page.evaluate(() => {
+      const gapFor = (id: string, bodySelector: string) => {
+        const row = document.getElementById(id)!;
+        const byline = row.querySelector('.comment-byline')!.getBoundingClientRect();
+        const body = row.querySelector(bodySelector)!.getBoundingClientRect();
+        return body.top - byline.bottom;
+      };
+      return {
+        quoteGap: gapFor('comment-4003', '.comment-content blockquote'),
+        plainGap: gapFor('comment-4004', '.comment-content'),
+      };
+    });
+    expect(Math.abs(openingGaps.quoteGap - openingGaps.plainGap)).toBeLessThanOrEqual(1);
+
+    await page.getByRole('button', { name: /1 reply/i }).first().click();
+    await expect(page.locator('.comment-content--stub', { hasText: '[delayed]' })).toBeVisible();
+
+    const railBox = await page.getByRole('button', { name: /collapse replies/i }).first().boundingBox();
+    expect(railBox?.width ?? 0).toBeGreaterThanOrEqual(24);
+
+    await page.getByRole('button', { name: /hide replies/i }).first().click();
+    await expect(page.locator('.comment-content--stub')).not.toBeVisible();
+  });
 });
+
+/**
+ * Routes `story_12345`'s comments to a tall thread (`#comment-5001` with 16
+ * replies) flanked by enough sibling roots above and below that `#comment-5001`
+ * starts below the fold AND the page remains taller than the viewport after
+ * collapse (preventing browser scroll clamping from masking a broken anchor).
+ */
+async function routeTallThread(page: Page) {
+  const now = Math.floor(Date.now() / 1000);
+  const body = 'A long technical paragraph explaining trade-offs. '.repeat(10);
+  const hits = [
+    ...Array.from({ length: 4 }, (_, i) => ({
+      objectID: String(4900 + i),
+      author: `before_${i}`,
+      comment_text: body,
+      created_at_i: now - 9000 + i * 60,
+      parent_id: 12345,
+      story_id: 12345,
+    })),
+    { objectID: '5001', author: 'root_author', comment_text: 'Root discussion starter', created_at_i: now - 7200, parent_id: 12345, story_id: 12345 },
+    ...Array.from({ length: 16 }, (_, i) => ({
+      objectID: String(5100 + i),
+      author: `child_${i}`,
+      comment_text: body,
+      created_at_i: now - 6000 + i * 60,
+      parent_id: 5001,
+      story_id: 12345,
+    })),
+    ...Array.from({ length: 10 }, (_, i) => ({
+      objectID: String(5900 + i),
+      author: `after_${i}`,
+      comment_text: body,
+      created_at_i: now - 2000 + i * 60,
+      parent_id: 12345,
+      story_id: 12345,
+    })),
+  ];
+
+  await page.route('**/search*', async (route) => {
+    const url = new URL(route.request().url());
+    const tags = url.searchParams.get('tags') || '';
+    if (tags.includes('comment') && tags.includes('story_12345')) {
+      await route.fulfill({ json: { hits, nbHits: hits.length, page: 0, nbPages: 1, hitsPerPage: 50 } });
+      return;
+    }
+    await route.continue();
+  });
+}
 
 test.describe('Item Detail - Desktop', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
   test.beforeEach(async ({ page }) => {
     await setupApiMocks(page);
+  });
+
+  test('anchors scroll back to a tall thread parent on collapse', async ({ page }) => {
+    await routeTallThread(page);
+
+    await page.goto('/#/item/12345');
+    await expect(page.getByText('Root discussion starter')).toBeVisible({ timeout: 10000 });
+    // Let #comment-5001's 4px stage-fade-in entrance settle so bounding-rect checks aren't offset by its transform.
+    await page.locator('#comment-5001').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await page.getByRole('button', { name: /16 replies/i }).click();
+    await expect(page.getByText('child_15')).toBeAttached();
+
+    // Scroll down to the bottom Hide replies button so the parent header is well above the viewport.
+    const hideButton = page.getByRole('button', { name: /hide replies/i });
+    await hideButton.scrollIntoViewIfNeeded();
+    const topBefore = await page.locator('#comment-5001').evaluate((el) => el.getBoundingClientRect().top);
+    expect(topBefore).toBeLessThan(-100);
+
+    await hideButton.click();
+
+    await expect(page.getByText('child_15')).not.toBeVisible();
+    const topAfter = await page.locator('#comment-5001').evaluate((el) => el.getBoundingClientRect().top);
+    expect(topAfter).toBeGreaterThanOrEqual(-2);
+    expect(topAfter).toBeLessThanOrEqual(4);
   });
 
   test('back from item detail returns to item list', async ({ page }) => {
@@ -351,6 +493,155 @@ test.describe('Item Detail - Poll', () => {
     await page.goto('/#/item/126809');
 
     await expect(page.getByRole('region', { name: 'Poll options' }).getByRole('listitem')).toHaveCount(2, { timeout: 10_000 });
+  });
+
+  test('preserves leading > in poll options instead of turning ranges into blockquotes', async ({ page }) => {
+    const rangePoll = {
+      126820: { id: 126820, title: 'Poll: Years of experience?', by: 'pg', score: 20, time: 1204403652, descendants: 0, parts: [126821, 126822], type: 'poll' },
+      126821: { id: 126821, text: '&gt; 10 years', by: 'pg', score: 15, time: 1204403652, poll: 126820, type: 'pollopt' },
+      126822: { id: 126822, text: '&lt; 10 years', by: 'pg', score: 5, time: 1204403652, poll: 126820, type: 'pollopt' },
+    };
+    await page.routeWebSocket(FIREBASE_WS_PATTERN, createFirebaseWsHandler({ itemOverrides: rangePoll }));
+
+    await page.goto('/#/item/126820');
+    const poll = page.getByRole('region', { name: 'Poll options' });
+    await expect(poll.getByRole('listitem')).toHaveText([/> 10 years\s*15 points · 75%/, /< 10 years\s*5 points · 25%/], { timeout: 10_000 });
+    await expect(poll.locator('blockquote')).toHaveCount(0);
+  });
+});
+
+test.describe('Item Detail - Thread collapse anchoring under fixed mobile swipe header', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test.beforeEach(async ({ page }) => {
+    await setupApiMocks(page);
+    await routeTallThread(page);
+  });
+
+  test('anchors window scroll directly below the fixed header inside a swipe panel', async ({ page }) => {
+    await page.goto('/#/item/12345');
+
+    const activePanel = page.locator('.swipe-snap-panel.active');
+    await expect(activePanel).toBeVisible({ timeout: 10_000 });
+    await expect(activePanel.getByText('Root discussion starter')).toBeVisible({ timeout: 10_000 });
+    await activePanel.locator('#comment-5001').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+    await activePanel.getByRole('button', { name: /16 replies/i }).click();
+    await expect(activePanel.getByText('child_15')).toBeAttached();
+
+    const hideButton = activePanel.getByRole('button', { name: /hide replies/i });
+    await hideButton.scrollIntoViewIfNeeded();
+    const topBefore = await activePanel.locator('#comment-5001').evaluate((el) => el.getBoundingClientRect().top);
+    expect(topBefore).toBeLessThan(-100);
+
+    await hideButton.click();
+
+    await expect(activePanel.getByText('child_15')).not.toBeVisible();
+    const { topAfter, headerBottom } = await page.evaluate(() => ({
+      topAfter: document.querySelector('.swipe-snap-panel.active #comment-5001')!.getBoundingClientRect().top,
+      headerBottom: document.querySelector('.app-header')!.getBoundingClientRect().bottom,
+    }));
+    expect(headerBottom).toBeGreaterThan(30);
+    expect(Math.abs(topAfter - headerBottom)).toBeLessThanOrEqual(2);
+  });
+});
+
+test.describe('Item Detail - Thread collapse anchoring under auto-hiding narrow header', () => {
+  test.use({ viewport: { width: 412, height: 667 }, hasTouch: false });
+
+  test.beforeEach(async ({ page }) => {
+    await setupApiMocks(page);
+    await routeTallThread(page);
+  });
+
+  test('reserves header height when an upward collapse scroll reveals a hidden fixed header', async ({ page, isMobile }) => {
+    // Mobile projects emulate coarse-pointer devices and mount the swipe viewer instead.
+    test.skip(isMobile, 'non-swipe narrow viewport test');
+
+    await page.goto('/#/item/12345');
+    await expect(page.getByText('Root discussion starter')).toBeVisible({ timeout: 10_000 });
+    // Let #comment-5001's 4px stage-fade-in entrance settle so bounding-rect checks aren't offset by its transform.
+    await page.locator('#comment-5001').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+    await page.getByRole('button', { name: /16 replies/i }).click();
+    await expect(page.getByText('child_15')).toBeAttached();
+
+    // Scroll down so useScrollDirection translates the fixed .app-header offscreen.
+    const hideButton = page.getByRole('button', { name: /hide replies/i });
+    await hideButton.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('.app-header')!.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(1);
+
+    await hideButton.click();
+    await expect(page.getByText('child_15')).not.toBeVisible();
+
+    // Wait for the upward scroll to slide .app-header back into view, then verify
+    // the collapsed comment sits below the revealed header rather than behind it.
+    await expect
+      .poll(() => page.evaluate(() => {
+        const header = document.querySelector('.app-header')!.getBoundingClientRect();
+        return header.bottom >= header.height - 1;
+      }))
+      .toBe(true);
+
+    const { topAfter, headerBottom } = await page.evaluate(() => ({
+      topAfter: document.getElementById('comment-5001')!.getBoundingClientRect().top,
+      headerBottom: document.querySelector('.app-header')!.getBoundingClientRect().bottom,
+    }));
+    expect(topAfter).toBeGreaterThanOrEqual(headerBottom - 2);
+    expect(topAfter).toBeLessThanOrEqual(headerBottom + 4);
+  });
+
+  test('does not scroll or reveal a hidden fixed header when collapsing a visible comment near the top', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'non-swipe narrow viewport test');
+
+    await page.goto('/#/item/12345');
+    await expect(page.getByText('Root discussion starter')).toBeVisible({ timeout: 10_000 });
+    // Let #comment-5001's 4px stage-fade-in entrance settle so bounding-rect checks aren't offset by its transform.
+    await page.locator('#comment-5001').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+    await page.getByRole('button', { name: /16 replies/i }).click();
+    await expect(page.getByText('child_15')).toBeAttached();
+
+    // Scroll down until #comment-5001 sits at top ≈ 20px (visible, inside [0, headerHeight))
+    // and useScrollDirection has translated .app-header completely offscreen.
+    await page.evaluate(() => {
+      const row = document.getElementById('comment-5001')!;
+      window.scrollBy(0, row.getBoundingClientRect().top - 20);
+    });
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('.app-header')!.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(1);
+
+    const before = await page.evaluate(() => ({
+      scrollY: window.scrollY,
+      top: document.getElementById('comment-5001')!.getBoundingClientRect().top,
+    }));
+    expect(before.top).toBeGreaterThanOrEqual(15);
+    expect(before.top).toBeLessThanOrEqual(25);
+
+    // Click the visible upper section of the collapse rail directly via mouse
+    // coordinates so Playwright doesn't auto-scroll the tall rail button into view
+    // (which would itself scroll upward and reveal .app-header).
+    const railPoint = await page.locator('#comment-5001 > .tree-trunk > .tree-trunk-collapse').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + 20 };
+    });
+    await page.mouse.click(railPoint.x, railPoint.y);
+    await expect(page.getByText('child_15')).not.toBeVisible();
+
+    // Give rAF / transition time to fire if an unintended upward scroll occurred.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    const after = await page.evaluate(() => ({
+      scrollY: window.scrollY,
+      top: document.getElementById('comment-5001')!.getBoundingClientRect().top,
+      headerBottom: document.querySelector('.app-header')!.getBoundingClientRect().bottom,
+    }));
+    expect(Math.abs(after.scrollY - before.scrollY)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+    expect(after.headerBottom).toBeLessThanOrEqual(1);
   });
 });
 
