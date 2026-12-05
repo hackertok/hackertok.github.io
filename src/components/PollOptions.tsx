@@ -69,7 +69,8 @@ interface PollOptionRowProps {
 }
 
 function PollOptionRow({ option, share, leading }: PollOptionRowProps) {
-  const sanitizedText = useMemo(() => sanitizeHtml(option.text), [option.text]);
+  // Poll options are survey choices (e.g. `> 10 years`, `> $100k`), never quoted replies.
+  const sanitizedText = useMemo(() => sanitizeHtml(option.text, { quotes: false }), [option.text]);
   const percent = Math.round(share * 100);
 
   return (

@@ -7,6 +7,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useAutoRetry } from '../hooks/useAutoRetry';
 import { htmlToText } from '../utils/sanitize';
+import { pageContainerClass } from '../lib/classes';
 
 const articleClassName = 'mb-6 pb-4 border-b border-border';
 
@@ -61,7 +62,7 @@ export function ItemDetail() {
   // Pre-emptive retry skeleton while useAutoRetry is between attempts.
   if (error && isItemRetrying) {
     return (
-      <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+      <div className={`${pageContainerClass} py-4`}>
         <ItemArticleSkeleton className={articleClassName} />
         <CommentSkeletonTree count={12} />
       </div>
@@ -82,7 +83,7 @@ export function ItemDetail() {
 
   if (!itemLoading && item && isPollOption(item)) {
     return (
-      <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+      <div className={`${pageContainerClass} py-4`}>
         <PollOptionArticle option={item} />
       </div>
     );
@@ -92,7 +93,7 @@ export function ItemDetail() {
   const awaitsPollOptions = story?.type === 'poll' && !story.pollOptions && commentsLoading;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+    <div className={`${pageContainerClass} py-4`}>
       {/* Two stages, so the header shows as soon as the item lands while
           the comments (often seconds slower) keep their skeleton. They
           must stay siblings: the stage CSS matches descendants, so a

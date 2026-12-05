@@ -1,7 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import { isKnownAuthor } from '../api/hn';
-import { sanitizeHtml } from '../utils/sanitize';
+import { isStubCommentHtml, sanitizeHtml } from '../utils/sanitize';
 import { OpWrap } from './AuthorByline';
 import { StateView } from './StateView';
 import { RelativeTime } from './RelativeTime';
@@ -20,15 +21,51 @@ interface CommentProps {
 // Memoized: the swipe viewer re-renders every mounted panel on each swipe.
 export const Comment = memo(function Comment({ comment, storyAuthor = '', stageIdx }: CommentProps) {
   const [repliesExpanded, setRepliesExpanded] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const collapseButtonRef = useRef<HTMLButtonElement>(null);
   const moveFocusRef = useRef(false);
 
   // Each toggle unmounts the button that was pressed, which would drop focus
   // to <body>. If it had focus, hand it to the button that replaces it.
+  // When collapsing a tall branch whose header scrolled out of view, anchor
+  // the viewport back to the collapsed comment so the reader isn't dropped
+  // onto unrelated threads below (mirrors PollOptions).
   const toggleReplies = (e: MouseEvent<HTMLButtonElement>, expanded: boolean) => {
     moveFocusRef.current = e.currentTarget === document.activeElement;
-    setRepliesExpanded(expanded);
+    if (expanded) {
+      setRepliesExpanded(true);
+      return;
+    }
+
+    const row = rowRef.current;
+    // Both desktop and swipe viewers scroll `window` (`.swipe-snap-panel.active`
+    // is normal document flow). When `.app-header` is fixed or sticky, reserve
+    // its full height whenever we actually scroll up (since an upward scroll on
+    // `< md` non-swipe reveals a hidden `-translate-y-full` header), but only
+    // *trigger* anchoring against `headerHeight` if the header is currently
+    // visible or browser scroll-clamping during collapse already scrolled up.
+    // Otherwise a visible comment in `[0, headerHeight)` while the header is
+    // hidden stays put instead of jumping or unexpectedly revealing the header.
+    const header = document.querySelector<HTMLElement>('.app-header');
+    const headerPos = header ? getComputedStyle(header).position : '';
+    const headerRect =
+      header && (headerPos === 'fixed' || headerPos === 'sticky')
+        ? header.getBoundingClientRect()
+        : null;
+    const headerHeight = headerRect ? headerRect.height : 0;
+    const headerVisible = headerRect ? headerRect.bottom > 1 : false;
+    const scrollYBefore = window.scrollY;
+
+    flushSync(() => setRepliesExpanded(false));
+
+    if (!row) return;
+    const topAfter = row.getBoundingClientRect().top;
+    const willShowHeader = headerVisible || window.scrollY < scrollYBefore;
+    const triggerTop = willShowHeader ? headerHeight : 0;
+    if (topAfter < triggerTop && typeof window.scrollBy === 'function') {
+      window.scrollBy(0, topAfter - headerHeight);
+    }
   };
 
   useEffect(() => {
@@ -44,9 +81,11 @@ export const Comment = memo(function Comment({ comment, storyAuthor = '', stageI
 
   const hasChildren = comment.children && comment.children.length > 0;
 
+  const isStub = sanitizedText ? isStubCommentHtml(sanitizedText) : false;
+
   const contentBlock = sanitizedText ? (
     <div
-      className="comment-content text-foreground text-sm leading-relaxed"
+      className={isStub ? 'comment-content comment-content--stub' : 'comment-content'}
       dangerouslySetInnerHTML={{ __html: sanitizedText }}
     />
   ) : null;
@@ -62,7 +101,7 @@ export const Comment = memo(function Comment({ comment, storyAuthor = '', stageI
       : undefined;
 
   return (
-    <div className={wrapperClass} style={wrapperStyle} id={`comment-${comment.id}`}>
+    <div ref={rowRef} className={wrapperClass} style={wrapperStyle} id={`comment-${comment.id}`}>
       {/* Compact byline — lucide meta row is for the focal comment. */}
       <div className="flex items-center gap-2 text-sm text-muted-foreground mb-0.5 comment-byline">
         <span className="text-accent/80 text-base leading-none" aria-hidden="true">›</span>
@@ -111,6 +150,7 @@ export const Comment = memo(function Comment({ comment, storyAuthor = '', stageI
           {repliesExpanded && (
             <button
               ref={collapseButtonRef}
+              type="button"
               className="tree-trunk-collapse"
               onClick={(e) => toggleReplies(e, false)}
               aria-expanded={true}
@@ -125,6 +165,7 @@ export const Comment = memo(function Comment({ comment, storyAuthor = '', stageI
               {/* Replies expander — negative margin compensates padding for tree alignment. */}
               <button
                 ref={expandButtonRef}
+                type="button"
                 onClick={(e) => toggleReplies(e, true)}
                 className="inline-flex items-center gap-1.5 px-2 py-1 -mx-2 -my-1 rounded-lg text-sm text-muted-foreground hover:bg-muted hover:text-foreground active:bg-muted active:text-foreground transition-colors"
                 aria-expanded={false}
@@ -136,14 +177,25 @@ export const Comment = memo(function Comment({ comment, storyAuthor = '', stageI
           )}
 
           {/* Children re-mount on every expand (React's conditional render). */}
-          {repliesExpanded && comment.children.map((child, i) => (
-            <div
-              key={child.id}
-              className={`tree-branch${i === comment.children.length - 1 ? ' tree-branch--last' : ''}`}
-            >
+          {repliesExpanded && comment.children.map((child) => (
+            <div key={child.id} className="tree-branch">
               <Comment comment={child} storyAuthor={storyAuthor} />
             </div>
           ))}
+
+          {repliesExpanded && (
+            <div className="tree-branch tree-branch--last tree-collapse-row pt-2">
+              <button
+                type="button"
+                onClick={(e) => toggleReplies(e, false)}
+                className="inline-flex items-center gap-1.5 px-2 py-1 -mx-2 -my-1 rounded-lg text-sm text-muted-foreground hover:bg-muted hover:text-foreground active:bg-muted active:text-foreground transition-colors"
+                aria-expanded={true}
+              >
+                <span className="inline-block -rotate-90 text-accent/80 text-base leading-none" aria-hidden="true">›</span>
+                Hide replies
+              </button>
+            </div>
+          )}
         </div>
       ) : contentBlock ? (
         <div className="ml-[20px] pt-2">{contentBlock}</div>

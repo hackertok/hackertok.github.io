@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import DOMPurify from 'dompurify';
-import { htmlToText, sanitizeHtml } from './sanitize';
+import { htmlToText, isStubCommentHtml, sanitizeHtml } from './sanitize';
 
 describe('sanitizeHtml', () => {
   describe('basic functionality', () => {
@@ -847,6 +847,81 @@ describe('sanitizeHtml', () => {
         expect(result).not.toContain('alert');
       });
     });
+  });
+
+  describe('HN blockquote formatting', () => {
+    it('wraps a bare leading > paragraph in <blockquote> before following <p>', () => {
+      expect(sanitizeHtml('&gt; Quoted point<p>My reply</p>')).toBe(
+        '<blockquote>Quoted point</blockquote><p>My reply</p>',
+      );
+    });
+
+    it('wraps <p>&gt; ...</p> paragraphs in <blockquote> and wraps bare leading intro in <div>', () => {
+      expect(sanitizeHtml('Intro<p>&gt; Quoted line</p><p>Follow-up</p>')).toBe(
+        '<div>Intro</div><blockquote>Quoted line</blockquote><p>Follow-up</p>',
+      );
+    });
+
+    it('preserves inline formatting, opening quotes, and nested >> quotes', () => {
+      expect(sanitizeHtml('&gt; Read <i>this</i><p>Reply</p>')).toBe(
+        '<blockquote>Read <i>this</i></blockquote><p>Reply</p>',
+      );
+      expect(sanitizeHtml('<p>&gt;<i>Italic quote</i></p>')).toBe(
+        '<blockquote><i>Italic quote</i></blockquote>',
+      );
+      expect(sanitizeHtml('<p>&gt;"Direct quote"</p>')).toBe(
+        '<blockquote>"Direct quote"</blockquote>',
+      );
+      expect(sanitizeHtml('<p>&gt;&gt; Nested quote</p>')).toBe(
+        '<blockquote>&gt; Nested quote</blockquote>',
+      );
+    });
+
+    it('auto-links bare URLs inside formatted quotes with rel="noreferrer"', () => {
+      const result = sanitizeHtml('&gt; See https://example.com<p>Reply</p>');
+      expect(result).toBe(
+        '<blockquote>See <a href="https://example.com" rel="noreferrer">https://example.com</a></blockquote><p>Reply</p>',
+      );
+    });
+
+    it('does not wrap bare leading text in <div> when a <p> already separates it from a later quote', () => {
+      expect(sanitizeHtml('Intro<p>Second</p><p>&gt; Quoted line</p>')).toBe(
+        'Intro<p>Second</p><blockquote>Quoted line</blockquote>',
+      );
+    });
+
+    it('does not quote numeric comparisons, operators, bare >, empty > , empty inline tags, or <pre> code', () => {
+      expect(sanitizeHtml('<p>&gt;50% of users</p>')).toBe('<p>&gt;50% of users</p>');
+      expect(sanitizeHtml('&gt;= 10 items')).toBe('&gt;= 10 items');
+      expect(sanitizeHtml('<p>&gt;100ms latency</p>')).toBe('<p>&gt;100ms latency</p>');
+      expect(sanitizeHtml('<p>&gt;&gt;12345</p>')).toBe('<p>&gt;&gt;12345</p>');
+      expect(sanitizeHtml('<p>&gt;</p>')).toBe('<p>&gt;</p>');
+      expect(sanitizeHtml('<p>&gt; </p>')).toBe('<p>&gt; </p>');
+      expect(sanitizeHtml('<p>&gt;<br></p>')).toBe('<p>&gt;<br></p>');
+      expect(sanitizeHtml('<p>&gt; <i></i></p>')).toBe('<p>&gt; <i></i></p>');
+      expect(sanitizeHtml('<pre><code>&gt; prompt</code></pre>')).not.toContain('<blockquote>');
+    });
+
+    it('preserves leading > verbatim when quotes formatting is disabled (e.g. poll options)', () => {
+      expect(sanitizeHtml('&gt; 10 years', { quotes: false })).toBe('&gt; 10 years');
+      expect(sanitizeHtml('&gt; $200k', { quotes: false })).toBe('&gt; $200k');
+      expect(sanitizeHtml('<p>&gt; 50%</p>', { quotes: false })).toBe('<p>&gt; 50%</p>');
+    });
+  });
+});
+
+describe('isStubCommentHtml', () => {
+  it('matches HN moderation and delay stubs', () => {
+    expect(isStubCommentHtml('[flagged]')).toBe(true);
+    expect(isStubCommentHtml('[delayed]')).toBe(true);
+    expect(isStubCommentHtml('[dead]')).toBe(true);
+    expect(isStubCommentHtml('<p>[flagged]</p>')).toBe(true);
+  });
+
+  it('rejects real prose mentioning stub tokens', () => {
+    expect(isStubCommentHtml('This comment was [flagged] earlier.')).toBe(false);
+    expect(isStubCommentHtml('<p>[flagged] by mistake</p>')).toBe(false);
+    expect(isStubCommentHtml('')).toBe(false);
   });
 });
 

@@ -1,4 +1,12 @@
 /**
+ * Shared desktop-constrained page column. Keeps prose within a comfortable
+ * reading measure (~74-82ch) and matches `.page-state-center-padded` in
+ * `src/index.css` so full-page states keep identical gutters at every
+ * rem-scaled breakpoint.
+ */
+export const pageContainerClass = 'max-w-3xl mx-auto px-4 md:px-8';
+
+/**
  * Shared meta-row classNames. `metaItemClass` = non-clickable spans;
  * `metaPillClass` = clickable variant with hover backdrop and negative
  * margin to cancel padding so gap rhythm stays consistent.

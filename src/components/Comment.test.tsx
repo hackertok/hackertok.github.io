@@ -117,6 +117,21 @@ describe('Comment', () => {
       expect(screen.getByText('Still here')).toBeInTheDocument();
     });
 
+    it('renders stub moderation/delay placeholders with muted stub styling', () => {
+      for (const text of ['[flagged]', '[delayed]', '[dead]', '<p>[delayed]</p>']) {
+        const { container, unmount } = render(
+          <Comment comment={createComment({ id: 350, author: 'mod', text })} />,
+        );
+        expect(container.querySelector('.comment-content--stub')).not.toBeNull();
+        unmount();
+      }
+
+      const { container } = render(
+        <Comment comment={createComment({ id: 351, author: 'u', text: '<p>Not [flagged] only</p>' })} />,
+      );
+      expect(container.querySelector('.comment-content--stub')).toBeNull();
+    });
+
     // OP badge must be a SIBLING (not child) of the author span/link so
     // the link's accessible name stays exactly the handle.
     it('renders an OP badge when storyAuthor matches comment.author', () => {
@@ -226,6 +241,290 @@ describe('Comment', () => {
       fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
       expect(screen.queryByText('Child comment')).not.toBeInTheDocument();
       expect(screen.getByText(/1 reply/i)).toBeInTheDocument();
+    });
+
+    it('shows a visible Hide replies toggle when expanded and collapses on click', () => {
+      render(<Comment comment={mockCommentWithChildren} />);
+
+      expect(screen.queryByRole('button', { name: /hide replies/i })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+      const hideButton = screen.getByRole('button', { name: /hide replies/i });
+      expect(hideButton).toHaveAttribute('aria-expanded', 'true');
+      hideButton.focus();
+
+      fireEvent.click(hideButton);
+      expect(screen.queryByText('Child comment')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /1 reply/i })).toHaveFocus();
+    });
+
+    it('anchors window scroll back to the collapsed comment when its header scrolled above the viewport', () => {
+      const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+      const { container } = render(<Comment comment={mockCommentWithChildren} />);
+      const row = container.querySelector<HTMLElement>('#comment-2')!;
+
+      fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: -420,
+        bottom: 600,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 1020,
+        x: 0,
+        y: -420,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
+      expect(scrollBySpy).toHaveBeenCalledWith(0, -420);
+      scrollBySpy.mockRestore();
+    });
+
+    it('anchors window scroll below a fixed or sticky .app-header (including inside a swipe panel and when translated offscreen)', () => {
+      const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+
+      for (const position of ['fixed', 'sticky'] as const) {
+        scrollBySpy.mockClear();
+        const { container, unmount } = render(
+          <>
+            <header className="app-header" style={{ position }} />
+            <div className="swipe-snap-panel active">
+              <Comment comment={mockCommentWithChildren} />
+            </div>
+          </>,
+        );
+        const header = container.querySelector<HTMLElement>('.app-header')!;
+        const panel = container.querySelector<HTMLElement>('.swipe-snap-panel')!;
+        const row = container.querySelector<HTMLElement>('#comment-2')!;
+
+        // Simulate a fixed header translated offscreen (-translate-y-full: bottom=0, height=53):
+        // scrolling up reveals it, so anchoring must still reserve its full height.
+        vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({
+          top: -53,
+          bottom: 0,
+          left: 0,
+          right: 375,
+          width: 375,
+          height: 53,
+          x: 0,
+          y: -53,
+          toJSON: () => ({}),
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+        vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+          top: -300,
+          bottom: 600,
+          left: 0,
+          right: 300,
+          width: 300,
+          height: 900,
+          x: 0,
+          y: -300,
+          toJSON: () => ({}),
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
+        expect(scrollBySpy).toHaveBeenCalledWith(0, -353);
+        expect(panel.scrollTop).toBe(0);
+        unmount();
+      }
+
+      scrollBySpy.mockRestore();
+    });
+
+    it('does not scroll on collapse when a comment sits in [0, headerHeight) under a hidden fixed header', () => {
+      const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+      const { container } = render(
+        <>
+          <header className="app-header" style={{ position: 'fixed' }} />
+          <Comment comment={mockCommentWithChildren} />
+        </>,
+      );
+      const header = container.querySelector<HTMLElement>('.app-header')!;
+      const row = container.querySelector<HTMLElement>('#comment-2')!;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({
+        top: -53,
+        bottom: 0,
+        left: 0,
+        right: 412,
+        width: 412,
+        height: 53,
+        x: 0,
+        y: -53,
+        toJSON: () => ({}),
+      });
+
+      for (const top of [20, 45]) {
+        scrollBySpy.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+        vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+          top,
+          bottom: top + 180,
+          left: 0,
+          right: 412,
+          width: 412,
+          height: 180,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
+        expect(scrollBySpy).not.toHaveBeenCalled();
+      }
+      scrollBySpy.mockRestore();
+    });
+
+    it('scrolls a comment in [0, headerHeight) clear of a visible fixed header', () => {
+      const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+      const { container } = render(
+        <>
+          <header className="app-header" style={{ position: 'fixed' }} />
+          <Comment comment={mockCommentWithChildren} />
+        </>,
+      );
+      const header = container.querySelector<HTMLElement>('.app-header')!;
+      const row = container.querySelector<HTMLElement>('#comment-2')!;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({
+        top: 0,
+        bottom: 53,
+        left: 0,
+        right: 412,
+        width: 412,
+        height: 53,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: 20,
+        bottom: 200,
+        left: 0,
+        right: 412,
+        width: 412,
+        height: 180,
+        x: 0,
+        y: 20,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
+      expect(scrollBySpy).toHaveBeenCalledWith(0, -33);
+      scrollBySpy.mockRestore();
+    });
+
+    it('scrolls a comment in [0, headerHeight) clear when collapse clamps window.scrollY upward', () => {
+      const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+      let currentScrollY = 1200;
+      const scrollYSpy = vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => currentScrollY);
+      const { container } = render(
+        <>
+          <header className="app-header" style={{ position: 'fixed' }} />
+          <Comment comment={mockCommentWithChildren} />
+        </>,
+      );
+      const header = container.querySelector<HTMLElement>('.app-header')!;
+      const row = container.querySelector<HTMLElement>('#comment-2')!;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({
+        top: -53,
+        bottom: 0,
+        left: 0,
+        right: 412,
+        width: 412,
+        height: 53,
+        x: 0,
+        y: -53,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+      // Simulate browser clamping window.scrollY upward during flushSync unmount.
+      vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
+        currentScrollY = 600;
+        return {
+          top: 20,
+          bottom: 200,
+          left: 0,
+          right: 412,
+          width: 412,
+          height: 180,
+          x: 0,
+          y: 20,
+          toJSON: () => ({}),
+        };
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
+      expect(scrollBySpy).toHaveBeenCalledWith(0, -33);
+      scrollYSpy.mockRestore();
+      scrollBySpy.mockRestore();
+    });
+
+    it('ignores a relative (in-flow desktop) .app-header when anchoring window scroll', () => {
+      const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+      const { container } = render(
+        <>
+          <header className="app-header" style={{ position: 'relative' }} />
+          <Comment comment={mockCommentWithChildren} />
+        </>,
+      );
+      const header = container.querySelector<HTMLElement>('.app-header')!;
+      const row = container.querySelector<HTMLElement>('#comment-2')!;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({
+        top: -800,
+        bottom: -755,
+        left: 0,
+        right: 1280,
+        width: 1280,
+        height: 45,
+        x: 0,
+        y: -800,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: -420,
+        bottom: 600,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 1020,
+        x: 0,
+        y: -420,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
+      expect(scrollBySpy).toHaveBeenCalledWith(0, -420);
+      scrollBySpy.mockRestore();
+    });
+
+    it('does not scroll on collapse when the comment header is already in view', () => {
+      const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+      const { container } = render(<Comment comment={mockCommentWithChildren} />);
+      const row = container.querySelector<HTMLElement>('#comment-2')!;
+
+      fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: 120,
+        bottom: 300,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 180,
+        x: 0,
+        y: 120,
+        toJSON: () => ({}),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /hide replies/i }));
+      expect(scrollBySpy).not.toHaveBeenCalled();
+      scrollBySpy.mockRestore();
     });
 
     it('keeps keyboard focus on the replies toggle through expand and collapse', () => {

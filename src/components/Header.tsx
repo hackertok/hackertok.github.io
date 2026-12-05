@@ -23,6 +23,7 @@ import { useIsMobileLayout } from '../hooks/useIsMobileLayout';
 import { usePackedNav, type PackableItem } from '../hooks/usePackedNav';
 import { clearListSessionState } from '../utils/itemCache';
 import { FEED_TYPES } from '../config/feedTypes';
+import { pageContainerClass } from '../lib/classes';
 import { prefersReducedMotion } from '../utils/prefersReducedMotion';
 import {
   deriveHeaderState,
@@ -298,7 +299,7 @@ export function Header() {
         md:translate-y-0
       `}
     >
-      <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-2 md:py-1.5 lg:py-1">
+      <div className={`${pageContainerClass} py-2 md:py-1.5 lg:py-1`}>
         {/* 3-col flex: logo (intrinsic) | nav (flex-1, min-w-0) | theme (intrinsic) */}
         <div className="flex items-center gap-3">
           <Link
