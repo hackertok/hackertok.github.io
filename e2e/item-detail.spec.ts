@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFirebaseWsHandler, FIREBASE_WS_PATTERN, setupApiMocks } from './fixtures/api-mocks';
+import { ALGOLIA_API } from './fixtures/mock-data';
 
 test.describe('Item Detail', () => {
   test.beforeEach(async ({ page }) => {
@@ -240,6 +241,79 @@ test.describe('Item Detail - Desktop', () => {
     await expect(page).toHaveURL(/\/#\/$/);
     await expect(page.getByText('Rust Is the Future of JavaScript Infrastructure').first()).toBeVisible();
     await expect(page.getByText('SQLite Does Not Do Full FSYNC by Default').first()).toBeVisible();
+  });
+
+  // The comments' skeleton sits under the header's skeleton, then under the story
+  // that replaces it. A one-line story is the shortest header there is, so the
+  // skeleton has to be exactly as tall: shorter drops the comments as the story
+  // lands, taller lifts them when the overlay goes.
+  test('keeps the comments skeleton still as a one-line story lands', async ({ page, hasTouch }) => {
+    test.skip(hasTouch, 'a touch screen gets the swipe viewer');
+    await page.routeWebSocket(FIREBASE_WS_PATTERN, createFirebaseWsHandler({ delayMs: 1000 }));
+    let releaseComments: (() => void) | undefined;
+    const commentsHeld = new Promise<void>(resolve => { releaseComments = resolve; });
+    await page.route(`${ALGOLIA_API}/search*`, async route => {
+      await commentsHeld;
+      await route.fallback();
+    });
+
+    await page.goto('/#/item/12345');
+    const header = page.locator('main .page-stage').first();
+    const commentsOffset = () => page.evaluate(() => {
+      const [header, comments] = document.querySelectorAll('main .page-stage');
+      return comments.getBoundingClientRect().top - header.getBoundingClientRect().top;
+    });
+
+    await expect(header.locator('.skeleton-overlay')).toBeVisible();
+    const underSkeleton = await commentsOffset();
+
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(header.locator('.skeleton-overlay')).toHaveCount(0);
+    expect(await commentsOffset()).toBeCloseTo(underSkeleton, 0);
+    releaseComments?.();
+  });
+});
+
+test.describe('Item Detail - Phone', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupApiMocks(page);
+  });
+
+  // A phone's swipe panel swaps its whole skeleton for the story, header and
+  // all, so that skeleton is sized to a typical phone header instead: a
+  // two-line title over a meta row wrapped once, as this story has.
+  test('keeps the comments skeleton still as a two-line story lands', async ({ page, hasTouch }) => {
+    test.skip(!hasTouch, 'only a touch screen gets the swipe viewer');
+    await page.routeWebSocket(FIREBASE_WS_PATTERN, createFirebaseWsHandler({ delayMs: 1000 }));
+    let releaseComments: (() => void) | undefined;
+    const commentsHeld = new Promise<void>(resolve => { releaseComments = resolve; });
+    await page.route(`${ALGOLIA_API}/search*`, async route => {
+      await commentsHeld;
+      await route.fallback();
+    });
+
+    await page.goto('/#/item/12345');
+    // Where the comments' skeleton sits on the last frame without the title,
+    // and on the first with it.
+    const { before, after } = await page.evaluate(() => new Promise<{ before?: number; after?: number }>(resolve => {
+      let before: number | undefined;
+      const sample = () => {
+        const panel = document.querySelector('.swipe-snap-panel.active');
+        const top = panel?.querySelector('.animate-pulse.space-y-0')?.getBoundingClientRect().top;
+        if (panel?.querySelector('h1')) {
+          resolve({ before, after: top });
+          return;
+        }
+        if (top !== undefined) before = top;
+        requestAnimationFrame(sample);
+      };
+      sample();
+    }));
+
+    expect(before).toBeDefined();
+    expect(after).toBeDefined();
+    expect(Math.abs(after! - before!)).toBeLessThan(1);
+    releaseComments?.();
   });
 });
 

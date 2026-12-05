@@ -43,8 +43,8 @@ export function CommentsSection({ comments, commentsError, onRetry, storyAuthor 
   if (comments === null) {
     return <CommentSkeletonTree count={6} />;
   }
-  // startIdx=1 reserves slot 0 for the `.story-stage-leader` header
-  // animation that fires alongside the cascade.
+  // startIdx=1 reserves slot 0 for the `.story-stage-leader` header,
+  // which animates alongside the cascade when both land together.
   return (
     <div className="comments-real">
       <CommentTree comments={comments} storyAuthor={storyAuthor} startIdx={1} />

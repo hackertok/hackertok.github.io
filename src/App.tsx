@@ -3,7 +3,7 @@ import { useState, useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { ScrollContainerProvider } from './context/ScrollContainerContext';
 import { useScrollContainer } from './hooks/useScrollContainer';
-import { Header, ErrorBoundary, FullScreenCommentSkeletonPanel, StateView, NetworkStatusBar } from './components';
+import { Header, ErrorBoundary, FullScreenItemSkeletonPanel, StateView, NetworkStatusBar } from './components';
 import { StoryList } from './pages';
 import { useCanSwipe } from './hooks/useCanSwipe';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
@@ -157,7 +157,7 @@ function pickSwipeViewer(
   // Comments take priority over user/domain/from to match the header pill
   // priority (comments > user > from).
   if (state?.isComment) {
-    return <SwipeCommentViewer initialCommentId={id} />;
+    return <SwipeCommentViewer initialCommentId={id} initialComment={state.comment} />;
   }
 
   // Branches 2–4: viewer context from location.state (zero-latency path).
@@ -202,8 +202,11 @@ function useResolveDirectLink(id: string | undefined, enabled: boolean): 'story'
       .then(item => {
         if (controller.signal.aborted) return;
         if (item.type === 'comment') {
-          // Navigate with state so MobileStoryRoute Branch 1 picks it up
-          void navigate(`/item/${id}`, { replace: true, state: { isComment: true } });
+          // Navigate with state so MobileStoryRoute Branch 1 picks it up, and
+          // with the comment itself, which shows while the rest loads rather
+          // than a skeleton of another shape, as on desktop.
+          const comment = { author: item.author, text: item.text, createdAt: item.createdAt, parentId: item.parent };
+          void navigate(`/item/${id}`, { replace: true, state: { isComment: true, comment } satisfies LocationState });
         } else {
           setResolved({ id, type: item.type === 'job' || item.type === 'pollopt' ? 'page' : 'story' });
         }
@@ -233,10 +236,13 @@ function MobileItemResolverSkeleton() {
     return disableSwipeMode;
   }, [enableSwipeMode, disableSwipeMode]);
 
+  // A story's skeleton, the same one the story viewer starts on: a link here
+  // is most often a story, since comments have no share button. A story then
+  // loads without the skeleton changing shape, and a comment replaces it.
   return (
     <div className="swipe-snap-container" data-testid="swipe-container">
       <div className="swipe-snap-panel active" data-testid="swipe-panel">
-        <FullScreenCommentSkeletonPanel />
+        <FullScreenItemSkeletonPanel />
       </div>
     </div>
   );

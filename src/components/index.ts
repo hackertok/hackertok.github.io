@@ -1,11 +1,11 @@
 export { Header } from './Header';
-export { ItemDetailSkeleton } from './CommentSkeleton';
+export { CommentSkeletonTree, ItemArticleSkeleton } from './CommentSkeleton';
 export { ErrorBoundary } from './ErrorBoundary';
 export { PageStage } from './PageStage';
 export { InfiniteStoryListPage } from './InfiniteStoryListPage';
 export { CommentDetail } from './CommentDetail';
 export { ItemArticle } from './ItemArticle';
-export { FullScreenCommentSkeletonPanel } from './FullScreenComment';
+export { FullScreenItemSkeletonPanel } from './FullScreenItem';
 export { CommentsSection } from './CommentsSection';
 export { StateView } from './StateView';
 export { PollOptionArticle } from './PollOptionArticle';

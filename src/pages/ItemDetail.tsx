@@ -2,11 +2,13 @@ import { useParams } from 'react-router';
 import { useEffect } from 'react';
 import { useItemWithComments } from '../hooks/useItemWithComments';
 import { isPollOption } from '../api/hn';
-import { ItemDetailSkeleton, CommentDetail, StateView, CommentsSection, ItemArticle, PageStage, PollOptionArticle } from '../components';
+import { CommentDetail, CommentSkeletonTree, StateView, CommentsSection, ItemArticle, ItemArticleSkeleton, PageStage, PollOptionArticle } from '../components';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useAutoRetry } from '../hooks/useAutoRetry';
 import { htmlToText } from '../utils/sanitize';
+
+const articleClassName = 'mb-6 pb-4 border-b border-border';
 
 export function ItemDetail() {
   const { id } = useParams();
@@ -60,7 +62,8 @@ export function ItemDetail() {
   if (error && isItemRetrying) {
     return (
       <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
-        <ItemDetailSkeleton />
+        <ItemArticleSkeleton className={articleClassName} />
+        <CommentSkeletonTree count={12} />
       </div>
     );
   }
@@ -85,29 +88,30 @@ export function ItemDetail() {
     );
   }
 
+  const story = item && item.type !== 'comment' && !isPollOption(item) ? item : null;
+  const awaitsPollOptions = story?.type === 'poll' && !story.pollOptions && commentsLoading;
+
   return (
     <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
-      {/* `loading={itemLoading || commentsLoading}` holds the skeleton
-          until both header and comments are ready. Trade-off: cached-
-          item / stale-comments adds ~200-500ms to the skeleton, but
-          visual coherence wins over the alternative (header lands,
-          then comments cascade separately, reading as disjointed). */}
-      <PageStage
-        loading={itemLoading || commentsLoading}
-        skeleton={<ItemDetailSkeleton />}
-      >
-        {item && item.type !== 'comment' && !isPollOption(item) && (
-          <>
-            <ItemArticle item={item} className="mb-6 pb-4 border-b border-border" />
-            <section>
-              <CommentsSection
-                comments={comments}
-                commentsError={commentsError}
-                onRetry={retryComments}
-                storyAuthor={item.author}
-              />
-            </section>
-          </>
+      {/* Two stages, so the header shows as soon as the item lands while
+          the comments (often seconds slower) keep their skeleton. They
+          must stay siblings: the stage CSS matches descendants, so a
+          nested stage would take its state from the outer one. A poll's
+          options come with its comments, so its header waits for them
+          rather than grow when they land. */}
+      <PageStage loading={itemLoading || awaitsPollOptions} skeleton={<ItemArticleSkeleton className={articleClassName} />}>
+        {story && <ItemArticle item={story} className={articleClassName} />}
+      </PageStage>
+      <PageStage loading={itemLoading || commentsLoading} skeleton={<CommentSkeletonTree count={12} />}>
+        {story && (
+          <section>
+            <CommentsSection
+              comments={comments}
+              commentsError={commentsError}
+              onRetry={retryComments}
+              storyAuthor={story.author}
+            />
+          </section>
         )}
       </PageStage>
     </div>

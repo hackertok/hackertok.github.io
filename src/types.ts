@@ -190,6 +190,8 @@ export interface LocationState {
   fromDomain?: string;
   fromUser?: string;
   isComment?: boolean;
+  /** The comment as a direct link's type lookup read it, to show meanwhile. */
+  comment?: { author: string; text: string; createdAt: number; parentId?: number };
 }
 
 // Durable per-tab snapshot (sessionStorage) for restoring the mobile swipe viewer

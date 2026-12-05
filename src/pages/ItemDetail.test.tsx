@@ -82,6 +82,40 @@ describe('ItemDetail', () => {
     expect(screen.queryByText('No comments yet.')).not.toBeInTheDocument();
   });
 
+  it('reveals the story header while its comments keep their skeleton', async () => {
+    server.use(http.get(`${ALGOLIA_API}/search`, () => delay('infinite')));
+    renderItemDetail(12345);
+
+    const headerStage = (await screen.findByRole('heading', { level: 1 })).closest('.page-stage');
+    // `fade-skeleton` lifts the stage CSS that holds its content at opacity 0.
+    await waitFor(() => expect(headerStage).toHaveClass('fade-skeleton'));
+    const commentsStage = headerStage?.nextElementSibling;
+    expect(commentsStage).toHaveClass('page-stage');
+    expect(commentsStage).not.toHaveClass('fade-skeleton');
+    expect(commentsStage?.querySelector('.skeleton-overlay')).toBeInTheDocument();
+  });
+
+  it("holds a poll's header until its options arrive with the comments", async () => {
+    vi.spyOn(hnSdk, 'readItem').mockImplementation(async (id) => (
+      Number(id) === 126810
+        ? { id: 126810, text: 'Yes, ban them', by: 'pg', score: 30, time: 1204403652, poll: 126809, type: 'pollopt' }
+        : { id: 126809, title: 'Poll: Ban Polls?', by: 'pg', score: 46, time: 1204403652, parts: [126810], type: 'poll' }
+    ));
+    let releaseComments: (() => void) | undefined;
+    const commentsHeld = new Promise<void>(resolve => { releaseComments = resolve; });
+    // Resolving to nothing falls through to the default handler.
+    server.use(http.get(`${ALGOLIA_API}/search`, () => commentsHeld));
+    renderItemDetail(126809);
+
+    const headerStage = (await screen.findByRole('heading', { level: 1 })).closest('.page-stage');
+    await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+    expect(headerStage).not.toHaveClass('fade-skeleton');
+
+    releaseComments?.();
+    await waitFor(() => expect(headerStage).toHaveClass('fade-skeleton'));
+    expect(screen.getByText('Yes, ban them')).toBeInTheDocument();
+  });
+
   describe('comments that keep failing', () => {
     afterEach(() => {
       vi.useRealTimers();

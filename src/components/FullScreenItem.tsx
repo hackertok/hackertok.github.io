@@ -2,7 +2,7 @@ import { useItemWithComments } from '../hooks/useItemWithComments';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useAutoRetry } from '../hooks/useAutoRetry';
 import { isPollOption } from '../api/hn';
-import { CommentSkeletonTree } from './CommentSkeleton';
+import { CommentSkeletonTree, ItemArticleSkeleton, PanelArticleSkeleton } from './CommentSkeleton';
 import { CommentsSection } from './CommentsSection';
 import { FullScreenChrome } from './FullScreenChrome';
 import { ItemArticle } from './ItemArticle';
@@ -10,36 +10,12 @@ import { PageStage } from './PageStage';
 import { StateView } from './StateView';
 import type { StoryItem } from '../types';
 
-// Inner content ONLY — consumer supplies chrome.
-// Title h-6 ≤ real h1 to prevent PageStage contraction.
-function FullScreenItemSkeleton() {
-  return (
-    <div className="animate-pulse">
-      <div className="mb-2">
-        <div className="h-6 bg-skeleton rounded w-3/4" />
-      </div>
-
-      {/* Meta — 5 pills (points / domain / time / user / comments). */}
-      <div className="flex items-center gap-x-3.5 gap-y-2 mb-4 min-h-5">
-        <div className="h-3 bg-skeleton rounded w-12" />
-        <div className="h-3 bg-skeleton rounded w-20" />
-        <div className="h-3 bg-skeleton rounded w-14" />
-        <div className="h-3 bg-skeleton rounded w-16" />
-        <div className="h-3 bg-skeleton rounded w-16" />
-      </div>
-
-      <div className="border-t border-border pt-4">
-        <CommentSkeletonTree count={12} />
-      </div>
-    </div>
-  );
-}
-
 // Bare-context wrapper matching post-load chrome.
 export function FullScreenItemSkeletonPanel() {
   return (
     <FullScreenChrome>
-      <FullScreenItemSkeleton />
+      <PanelArticleSkeleton />
+      <CommentSkeletonTree count={12} />
     </FullScreenChrome>
   );
 }
@@ -96,29 +72,35 @@ export function FullScreenItem({ itemId, initialItem, isPriority = true, deferCo
     );
   }
 
+  const story = item && item.type !== 'comment' && !isPollOption(item) ? item : null;
+  const awaitsPollOptions = story?.type === 'poll' && !story.pollOptions && commentsLoading;
+
   return (
     <FullScreenChrome>
-      {/* `triggerWhen={isPriority}` holds the entrance animation
+      {/* Sibling header and comments stages, as in ItemDetail: a panel
+          usually has its item already, so its header shows at once,
+          unless it's a poll still waiting for its options.
+          `triggerWhen={isPriority}` holds the entrance animation
           for offscreen swipe panels (distance > 1) until the user
           swipes to them — otherwise prefetched panels would burn
           their cascade in the dark behind the focal panel. */}
+      <PageStage loading={itemLoading || awaitsPollOptions} skeleton={<ItemArticleSkeleton />} triggerWhen={isPriority}>
+        {story && <ItemArticle item={story} />}
+      </PageStage>
       <PageStage
         loading={itemLoading || commentsLoading}
-        skeleton={<FullScreenItemSkeleton />}
+        skeleton={<CommentSkeletonTree count={12} />}
         triggerWhen={isPriority}
       >
-        {item && item.type !== 'comment' && !isPollOption(item) && (
-          <>
-            <ItemArticle item={item} />
-            <section>
-              <CommentsSection
-                comments={comments}
-                commentsError={commentsError}
-                onRetry={retryComments}
-                storyAuthor={item.author}
-              />
-            </section>
-          </>
+        {story && (
+          <section>
+            <CommentsSection
+              comments={comments}
+              commentsError={commentsError}
+              onRetry={retryComments}
+              storyAuthor={story.author}
+            />
+          </section>
         )}
       </PageStage>
     </FullScreenChrome>

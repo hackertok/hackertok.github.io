@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../test/test-utils';
 import { SwipeStoryViewer, SwipeStoryViewerCore } from './SwipeStoryViewer';
 import { createStoryItem } from '../test/factories';
@@ -800,6 +800,129 @@ describe('SwipeStoryViewerCore — viewed marks on landing', () => {
     render(<SwipeStoryViewerCore {...baseProps} stories={stories} backState={{ from: 'top' }} />);
 
     expect(markedIds()).toEqual([1]);
+  });
+});
+
+describe('SwipeStoryViewerCore — stepping without the gesture', () => {
+  it('moves between stories from the offscreen buttons and the arrow keys, saying where it landed', () => {
+    const stories = [
+      createStoryItem({ id: 1, title: 'First' }),
+      createStoryItem({ id: 2, title: 'Second' }),
+    ];
+    render(
+      <SwipeStoryViewerCore
+        stories={stories}
+        loading={false}
+        error={null}
+        hasMore={false}
+        loadMore={vi.fn().mockResolvedValue(undefined)}
+        backState={{ from: 'top' }}
+      />,
+    );
+    const previous = screen.getByRole('button', { name: 'Previous story' });
+    const next = screen.getByRole('button', { name: 'Next story' });
+    const status = screen.getByRole('status');
+
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    expect(status).toHaveTextContent('');
+
+    act(() => {
+      next.click();
+    });
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('2');
+    expect(status).toHaveTextContent('Story 2: Second');
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+
+    act(() => {
+      next.click();
+    });
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('2');
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('1');
+    expect(status).toHaveTextContent('Story 1: First');
+  });
+
+  const renderStories = () => render(
+    <SwipeStoryViewerCore
+      stories={[1, 2, 3].map(id => createStoryItem({ id }))}
+      loading={false}
+      error={null}
+      hasMore={false}
+      loadMore={vi.fn().mockResolvedValue(undefined)}
+      backState={{ from: 'top' }}
+    />,
+  );
+  const press = (target: Element, key: string, repeat = false) => act(() => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }));
+  });
+
+  it('leaves the arrow keys to a code block that scrolls sideways', () => {
+    renderStories();
+    const codeBlock = (width: number) => {
+      const pre = document.createElement('pre');
+      Object.defineProperties(pre, { clientWidth: { value: 300 }, scrollWidth: { value: width } });
+      within(activePanel() as HTMLElement).getByTestId('fsi').append(pre);
+      return pre;
+    };
+
+    press(codeBlock(900), 'ArrowRight');
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('1');
+
+    press(codeBlock(300), 'ArrowRight');
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('2');
+  });
+
+  it('leaves the arrow keys to an open menu', () => {
+    renderStories();
+    // Stands in for the header's More tabs menu, portalled outside the viewer.
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('div');
+    item.setAttribute('role', 'menuitem');
+    menu.append(item);
+    document.body.append(menu);
+
+    press(item, 'ArrowRight');
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('1');
+
+    menu.remove();
+    press(document.body, 'ArrowRight');
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('2');
+  });
+
+  it('steps once however long a key is held', () => {
+    renderStories();
+
+    press(document.body, 'ArrowRight');
+    press(document.body, 'ArrowRight', true);
+    press(document.body, 'ArrowRight', true);
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('2');
+
+    // Each repeat of a held Enter would click the focused button again.
+    const next = screen.getByRole('button', { name: 'Next story' });
+    expect(fireEvent.keyDown(next, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(next, { key: 'Enter', repeat: true })).toBe(false);
+  });
+
+  it('keeps focus in the stories when a key steps from inside one', () => {
+    renderStories();
+    // Stands in for a link in the story.
+    const content = within(activePanel() as HTMLElement).getByTestId('fsi');
+    content.tabIndex = 0;
+    content.focus();
+
+    press(content, 'ArrowRight');
+
+    expect(activePanel()?.getAttribute('data-item-id')).toBe('2');
+    // Not the panel landed on: that may be a loading one, about to give way.
+    const stories = screen.getByRole('region', { name: 'Stories' });
+    expect(document.activeElement).toBe(stories);
+
+    screen.getByRole('button', { name: 'Next story' }).focus();
+    expect(stories).not.toHaveAttribute('tabindex');
   });
 });
 

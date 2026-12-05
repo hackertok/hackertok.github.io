@@ -863,6 +863,48 @@ test.describe('Mobile Direct Item Access', () => {
     await expect(page.locator('body')).not.toHaveClass(/swipe-mode/);
   });
 
+  // A link's type is looked up before any viewer mounts, and the story viewer
+  // then waits on reads of its own. Most links are stories, so the lookup has
+  // to show the story viewer's skeleton, or it changes shape midway.
+  test('keeps one skeleton from the type lookup until the story loads', async ({ page }) => {
+    // Every Firebase read takes 1s, so both waits are long enough to see.
+    await page.routeWebSocket(FIREBASE_WS_PATTERN, createFirebaseWsHandler({ delayMs: 1000 }));
+    await page.goto('/#/item/12345');
+
+    // Where the comments' skeleton sits on each frame until the title mounts.
+    const tops = await page.evaluate(() => new Promise<number[]>(resolve => {
+      const seen = new Set<number>();
+      const sample = () => {
+        const panel = document.querySelector('.swipe-snap-panel.active');
+        if (panel?.querySelector('h1')) {
+          resolve([...seen]);
+          return;
+        }
+        const tree = panel?.querySelector('.animate-pulse.space-y-0');
+        if (tree) seen.add(Math.round(tree.getBoundingClientRect().top));
+        requestAnimationFrame(sample);
+      };
+      sample();
+    }));
+
+    expect(tops).toHaveLength(1);
+  });
+
+  // The lookup has already read a linked comment, so its viewer shows it
+  // while the rest loads, rather than a skeleton of another shape.
+  test('shows a linked comment as soon as its type is known', async ({ page }) => {
+    let releaseComment: (() => void) | undefined;
+    const commentHeld = new Promise<void>(resolve => { releaseComment = resolve; });
+    await page.route(`${ALGOLIA_API}/items/*`, async route => {
+      await commentHeld;
+      await route.fallback();
+    });
+    await page.goto('/#/item/1001');
+
+    await expectActiveSwipePanelText(page, 'This is a really well-written piece');
+    releaseComment?.();
+  });
+
   test('restores swipe position on the main feed after a full page reload', async ({ page }) => {
     // The headline bfcache-miss scenario: swipe deep, then a FULL reload (in-memory
     // feed state AND location.state are gone). The durable sessionStorage snapshot

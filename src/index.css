@@ -221,7 +221,8 @@ html.dark { color-scheme: dark; }
    offscreen until focused so keyboard/switch users can jump past the header
    straight to the main content. Offscreen (not display:none) so it stays in
    the accessibility tree and reachable by Tab. */
-.skip-link {
+.skip-link,
+.swipe-nav-button {
   position: fixed;
   inset-inline-start: 0.5rem;
   inset-block-start: -4rem;
@@ -238,13 +239,29 @@ html.dark { color-scheme: dark; }
   transition: inset-block-start 0.15s ease;
 }
 
-.skip-link:focus {
+.skip-link:focus,
+.swipe-nav-button:focus {
   inset-block-start: 0.5rem;
 }
 
-/* The skip link focuses <main> programmatically; suppress the global
+/* The swipe viewers' previous/next buttons (SwipeNav) borrow the skip link's
+   offscreen-until-focused chip, so touch readers never see them. */
+.swipe-nav-button[data-direction='next'] {
+  inset-inline-start: auto;
+  inset-inline-end: 0.5rem;
+}
+
+/* Opaque, unlike a faded chip, so the header doesn't show through its label. */
+.swipe-nav-button[aria-disabled='true'] {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+/* The skip link focuses <main> programmatically, and a key step from inside a
+   swipe panel focuses the panels' container; suppress the global
    :focus-visible ring so it doesn't paint a box around the whole content. */
-#main:focus {
+#main:focus,
+.swipe-snap-container:focus {
   outline: none;
 }
 
