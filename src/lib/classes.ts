@@ -1,4 +1,13 @@
 /**
+ * Shared desktop-constrained page column (896px outer / 832px inner at md+).
+ * Fits 80-char HN titles on one line while trimming comment line lengths from
+ * ~131 cpl down to ~95-108 cpl, and matches `.page-state-center-padded` in
+ * `src/index.css` so full-page states keep identical gutters at every
+ * rem-scaled breakpoint.
+ */
+export const pageContainerClass = 'max-w-4xl mx-auto px-4 md:px-8';
+
+/**
  * Shared meta-row classNames. `metaItemClass` = non-clickable spans;
  * `metaPillClass` = clickable variant with hover backdrop and negative
  * margin to cancel padding so gap rhythm stays consistent.

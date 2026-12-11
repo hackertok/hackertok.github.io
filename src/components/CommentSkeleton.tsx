@@ -94,9 +94,9 @@ export function CommentArticleSkeleton({ articleClassName = 'mb-4' }: { articleC
 export function ItemArticleSkeleton({ className = 'mb-4 pb-4 border-b border-border' }: { className?: string }) {
   return (
     <div className={`${className} animate-pulse`}>
-      {/* One line of the h1: `text-xl` at `leading-snug`. */}
-      <div className="mb-2 flex items-center text-xl h-[1.375em]">
-        <div className="h-6 bg-skeleton rounded w-4/5" />
+      {/* One line of the h1: `text-xl md:text-2xl` at `leading-snug`. */}
+      <div className="mb-2 flex items-center text-xl md:text-2xl h-[1.375em]">
+        <div className="h-6 md:h-7 bg-skeleton rounded w-4/5" />
       </div>
 
       {/* Meta — 5 pills (points / domain / time / user / comments). */}

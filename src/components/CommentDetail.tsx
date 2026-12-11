@@ -8,6 +8,7 @@ import { CommentArticle } from './CommentArticle';
 import { PageStage } from './PageStage';
 import { StateView } from './StateView';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { pageContainerClass } from '../lib/classes';
 import type { LocationState } from '../types';
 
 interface CommentDetailProps {
@@ -61,14 +62,14 @@ export function CommentDetail({ commentId, initialData }: CommentDetailProps) {
   // Retry-in-progress skeleton (avoids error UI flash between attempts).
   if (error && !comment) {
     return (
-      <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+      <div className={`${pageContainerClass} py-4`}>
         <CommentArticleSkeleton articleClassName="mb-6" />
       </div>
     );
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+    <div className={`${pageContainerClass} py-4`}>
       {/* `loading={!comment}` (not raw `loading`): when initialData
           seeds `comment` on first render, PageStage starts in
           'transitioning' so progressive rendering shows the seeded

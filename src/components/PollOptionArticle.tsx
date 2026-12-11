@@ -18,7 +18,8 @@ interface PollOptionArticleProps {
  * which HN shows like a comment's.
  */
 export function PollOptionArticle({ option }: PollOptionArticleProps) {
-  const sanitizedText = useMemo(() => sanitizeHtml(option.text), [option.text]);
+  // Poll options are survey choices (e.g. `> 10 years`, `> $100k`), never quoted replies.
+  const sanitizedText = useMemo(() => sanitizeHtml(option.text, { quotes: false }), [option.text]);
   const plainText = useMemo(() => htmlToText(option.text), [option.text]);
 
   return (
@@ -53,7 +54,7 @@ export function PollOptionArticle({ option }: PollOptionArticleProps) {
 
       {sanitizedText && (
         <div
-          className="comment-content text-foreground text-sm leading-relaxed"
+          className="comment-content"
           dangerouslySetInnerHTML={{ __html: sanitizedText }}
         />
       )}
