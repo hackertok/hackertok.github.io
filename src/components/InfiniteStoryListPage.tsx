@@ -8,6 +8,7 @@ import { PageStage } from './PageStage';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useAutoRetry } from '../hooks/useAutoRetry';
 import { useStaggerCascadeSlots } from '../hooks/useStaggerCascadeSlots';
+import { pageContainerClass } from '../lib/classes';
 import type { FeedType, StoryItem } from '../types';
 
 /**
@@ -106,7 +107,7 @@ export function InfiniteStoryListPage({
 
   if (error && stories.length === 0 && isRetrying) {
     return (
-      <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+      <div className={`${pageContainerClass} py-4`}>
         <StoryCardSkeletonList count={12} />
       </div>
     );
@@ -124,7 +125,7 @@ export function InfiniteStoryListPage({
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+    <div className={`${pageContainerClass} py-4`}>
       {/* `loading` is gated on `stories.length === 0` so a refresh /
           context change with cached cards doesn't blank them out. */}
       <PageStage

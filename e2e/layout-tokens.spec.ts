@@ -116,8 +116,8 @@ test.describe('breakpoint-driven layout under a real browser font setting', () =
     await page.goto('/#/user/nope');
     await expect(page.getByText('User not found')).toBeVisible();
 
-    // The class stands in for the header's `px-4 md:px-8 lg:px-16 xl:px-24`
-    // container, so misalignment is the visible symptom of drifted breakpoints.
+    // The class stands in for `pageContainerClass` (`max-w-4xl px-4 md:px-8`),
+    // so misalignment is the visible symptom of drifted breakpoints.
     const gutters = await page.evaluate(() => {
       const paddingLeftOf = (selector: string) => {
         const el = document.querySelector(selector);

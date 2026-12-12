@@ -7,7 +7,7 @@ import { useScrollContainer } from '../hooks/useScrollContainer';
 import { sanitizeHtml } from '../utils/sanitize';
 import { formatAbsoluteDate, formatTimeAgo, safeISOString } from '../api/hn';
 import { StateView, PageStage } from '../components';
-import { metaItemClass, metaPillClass } from '../lib/classes';
+import { metaItemClass, metaPillClass, pageContainerClass } from '../lib/classes';
 
 /** Header-only skeleton — about text is optional so no about placeholder. */
 function UserProfileSkeleton() {
@@ -110,7 +110,7 @@ export function UserProfile() {
   const createdAtMs = profile ? profile.created * 1000 : 0;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 md:px-8 lg:px-16 xl:px-24 py-4">
+    <div className={`${pageContainerClass} py-4`}>
       {/* `loading={loading && !profile}` so a refresh with a cached
           profile doesn't blank it out — the existing header stays up
           while the new fetch resolves. */}
@@ -152,7 +152,7 @@ export function UserProfile() {
             {sanitizedAbout && (
               <section className="mb-6">
                 <div
-                  className="comment-content text-foreground text-sm leading-relaxed"
+                  className="comment-content"
                   dangerouslySetInnerHTML={{ __html: sanitizedAbout }}
                 />
               </section>

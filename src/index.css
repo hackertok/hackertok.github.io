@@ -144,6 +144,11 @@ html.dark { color-scheme: dark; }
   overflow-wrap: break-word;
 }
 
+.comment-content--stub {
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+
 .comment-content p {
   margin: 0.75em 0 0;
 }
@@ -155,7 +160,7 @@ html.dark { color-scheme: dark; }
   border-bottom: 1.5px solid color-mix(in oklch, var(--accent) 45%, transparent);
   border-radius: 3px;
   padding: 1px 4px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -164,12 +169,24 @@ html.dark { color-scheme: dark; }
   border-bottom-color: var(--accent);
 }
 
+/* Symmetric 0.75em spacing matching `<p>` and `<pre>`. `:first-child` is safe
+   to zero because `formatQuotes()` wraps any bare leading intro paragraph in a
+   marginless `<div>`, so `:first-child` only matches a quote that genuinely
+   starts the comment. */
 .comment-content blockquote {
   margin: 0.75em 0;
   padding: 4px 0 4px 14px;
   border-left: 3px solid color-mix(in oklch, var(--accent) 45%, var(--border));
   color: var(--muted-foreground);
   font-style: italic;
+}
+
+.comment-content blockquote:first-child {
+  margin-top: 0;
+}
+
+.comment-content blockquote:last-child {
+  margin-bottom: 0;
 }
 
 .comment-content blockquote p {
@@ -311,13 +328,13 @@ html.dark { color-scheme: dark; }
   transition: border-color 0.15s ease;
 }
 
-/* Clickable collapse button overlaying the trunk line */
+/* Clickable collapse button overlaying the trunk line (24px min per WCAG 2.5.8) */
 .tree-trunk-collapse {
   position: absolute;
-  left: -6px;
+  left: -11px;
   top: 0;
   bottom: 0;
-  width: 14px;
+  width: 24px;
   cursor: pointer;
   background: transparent;
   border: none;
@@ -330,9 +347,11 @@ html.dark { color-scheme: dark; }
   outline: none;
 }
 
-/* Brighten entire tree on collapse-hover or keyboard focus */
+/* Brighten entire tree on collapse-hover or keyboard focus (rail or visible toggle) */
 .tree-trunk:has(> .tree-trunk-collapse:hover),
-.tree-trunk:has(> .tree-trunk-collapse:focus-visible) {
+.tree-trunk:has(> .tree-trunk-collapse:focus-visible),
+.tree-trunk:has(> .tree-collapse-row > button:hover),
+.tree-trunk:has(> .tree-collapse-row > button:focus-visible) {
   --tree-line: color-mix(in oklch, var(--accent) 50%, transparent);
 }
 
@@ -350,6 +369,13 @@ html.dark { color-scheme: dark; }
   transition: border-color 0.15s ease;
 }
 
+/* First expanded child sits directly after .comment-content (0px bottom padding),
+   unlike later siblings that follow a .comment-row's pb-2; add 8px so its top
+   gap matches sibling comments and stays wider than its own byline→body gap. */
+.tree-trunk > .comment-content + .tree-branch:not(.tree-branch--last) {
+  margin-top: 0.5rem;
+}
+
 /* Last branch: rounded L-curve replaces straight connector */
 .tree-branch--last::before {
   left: -17px;
@@ -363,6 +389,13 @@ html.dark { color-scheme: dark; }
   border-bottom-left-radius: 6px;
   transition: border-color 0.15s ease;
   z-index: 1;
+}
+
+/* Collapse row uses pt-1 (4px) instead of pt-2 (8px) because the preceding
+   child .comment-row already provides pb-2, so shorten the L-curve by 4px
+   to keep it centered on the chevron. */
+.tree-collapse-row.tree-branch--last::before {
+  height: 16px;
 }
 
 /* Last branch: mask trunk line below the curve.
@@ -585,7 +618,7 @@ body.swipe-mode.is-swiping .app-header {
 }
 
 .page-state-center-padded {
-  max-width: 72rem; /* 6xl */
+  max-width: 56rem; /* 4xl */
   margin-inline: auto;
   padding-inline: 1rem;
   min-height: calc(100dvh - var(--header-height) - var(--network-bar-height));
@@ -594,17 +627,11 @@ body.swipe-mode.is-swiping .app-header {
   justify-content: center;
 }
 
-/* Stands in for the `max-w-6xl px-4 md:px-8 lg:px-16 xl:px-24` container, so its
+/* Stands in for `pageContainerClass` (`max-w-4xl px-4 md:px-8`), so its
    gutters must switch where that container's do — hence @variant rather than px
    queries, which drift once the reader's default font size moves. */
 @variant md {
   .page-state-center-padded { padding-inline: 2rem; }
-}
-@variant lg {
-  .page-state-center-padded { padding-inline: 4rem; }
-}
-@variant xl {
-  .page-state-center-padded { padding-inline: 6rem; }
 }
 
 /* ── Network status bar ────────────────────────────────────────────── */

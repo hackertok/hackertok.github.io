@@ -117,6 +117,21 @@ describe('Comment', () => {
       expect(screen.getByText('Still here')).toBeInTheDocument();
     });
 
+    it('renders stub moderation/delay placeholders with muted stub styling', () => {
+      for (const text of ['[flagged]', '[delayed]', '[dead]', '<p>[delayed]</p>']) {
+        const { container, unmount } = render(
+          <Comment comment={createComment({ id: 350, author: 'mod', text })} />,
+        );
+        expect(container.querySelector('.comment-content--stub')).not.toBeNull();
+        unmount();
+      }
+
+      const { container } = render(
+        <Comment comment={createComment({ id: 351, author: 'u', text: '<p>Not [flagged] only</p>' })} />,
+      );
+      expect(container.querySelector('.comment-content--stub')).toBeNull();
+    });
+
     // OP badge must be a SIBLING (not child) of the author span/link so
     // the link's accessible name stays exactly the handle.
     it('renders an OP badge when storyAuthor matches comment.author', () => {
@@ -226,6 +241,132 @@ describe('Comment', () => {
       fireEvent.click(screen.getByRole('button', { name: /collapse replies/i }));
       expect(screen.queryByText('Child comment')).not.toBeInTheDocument();
       expect(screen.getByText(/1 reply/i)).toBeInTheDocument();
+    });
+
+    it('shows a visible Hide replies toggle when expanded and collapses on click', () => {
+      render(<Comment comment={mockCommentWithChildren} />);
+
+      expect(screen.queryByRole('button', { name: /hide replies/i })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+      const hideButton = screen.getByRole('button', { name: /hide replies/i });
+      expect(hideButton).toHaveAttribute('aria-expanded', 'true');
+      hideButton.focus();
+
+      fireEvent.click(hideButton);
+      expect(screen.queryByText('Child comment')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /1 reply/i })).toHaveFocus();
+    });
+
+    describe('collapse scroll anchoring', () => {
+      const rect = (top: number, height: number): DOMRect =>
+        ({ top, bottom: top + height, height } as DOMRect);
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it.each([
+        {
+          label: 'scrolled above viewport with no header',
+          header: null,
+          rowTop: -420,
+          expectedScrollBy: -420,
+        },
+        {
+          label: 'scrolled above viewport with hidden fixed header (reserves header height)',
+          header: { position: 'fixed' as const, top: -53, height: 53 },
+          rowTop: -300,
+          expectedScrollBy: -353,
+          swipePanel: true,
+        },
+        {
+          label: 'scrolled above viewport with hidden sticky header (reserves header height)',
+          header: { position: 'sticky' as const, top: -53, height: 53 },
+          rowTop: -300,
+          expectedScrollBy: -353,
+          swipePanel: true,
+        },
+        {
+          label: 'in [0, headerHeight) under hidden fixed header (stays put at top=20)',
+          header: { position: 'fixed' as const, top: -53, height: 53 },
+          rowTop: 20,
+          expectedScrollBy: null,
+        },
+        {
+          label: 'in [0, headerHeight) under hidden fixed header (stays put at top=45)',
+          header: { position: 'fixed' as const, top: -53, height: 53 },
+          rowTop: 45,
+          expectedScrollBy: null,
+        },
+        {
+          label: 'in [0, headerHeight) under visible fixed header (scrolls clear)',
+          header: { position: 'fixed' as const, top: 0, height: 53 },
+          rowTop: 20,
+          expectedScrollBy: -33,
+        },
+        {
+          label: 'in [0, headerHeight) when collapse clamps window.scrollY upward',
+          header: { position: 'fixed' as const, top: -53, height: 53 },
+          rowTop: 20,
+          clampScrollY: [1200, 600] as const,
+          expectedScrollBy: -33,
+        },
+        {
+          label: 'scrolled above viewport with relative (in-flow desktop) header',
+          header: { position: 'relative' as const, top: -800, height: 45 },
+          rowTop: -420,
+          expectedScrollBy: -420,
+        },
+        {
+          label: 'already in view when collapsed via Hide replies',
+          header: null,
+          rowTop: 120,
+          collapseBy: /hide replies/i,
+          expectedScrollBy: null,
+        },
+      ])(
+        '$label',
+        ({ header: headerCfg, rowTop, swipePanel, clampScrollY, collapseBy = /collapse replies/i, expectedScrollBy }) => {
+          const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { /* noop */ });
+          let currentScrollY = clampScrollY?.[0] ?? 0;
+          if (clampScrollY) {
+            vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => currentScrollY);
+          }
+
+          const commentEl = swipePanel ? (
+            <div className="swipe-snap-panel active">
+              <Comment comment={mockCommentWithChildren} />
+            </div>
+          ) : (
+            <Comment comment={mockCommentWithChildren} />
+          );
+          const { container } = render(
+            <>
+              {headerCfg && <header className="app-header" style={{ position: headerCfg.position }} />}
+              {commentEl}
+            </>,
+          );
+
+          if (headerCfg) {
+            const header = container.querySelector<HTMLElement>('.app-header')!;
+            vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(headerCfg.top, headerCfg.height));
+          }
+
+          fireEvent.click(screen.getByRole('button', { name: /1 reply/i }));
+          const row = container.querySelector<HTMLElement>('#comment-2')!;
+          vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
+            if (clampScrollY) currentScrollY = clampScrollY[1];
+            return rect(rowTop, 180);
+          });
+
+          fireEvent.click(screen.getByRole('button', { name: collapseBy }));
+          expect(scrollBySpy.mock.calls).toEqual(
+            expectedScrollBy === null ? [] : [[0, expectedScrollBy]],
+          );
+          expect(container.querySelector<HTMLElement>('.swipe-snap-panel')?.scrollTop ?? 0).toBe(0);
+        },
+      );
     });
 
     it('keeps keyboard focus on the replies toggle through expand and collapse', () => {

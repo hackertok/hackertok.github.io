@@ -6,7 +6,7 @@ import { CommentSkeletonTree } from './CommentSkeleton';
 import { StateView } from './StateView';
 import { AuthorByline } from './AuthorByline';
 import { RelativeTime } from './RelativeTime';
-import { sanitizeHtml } from '../utils/sanitize';
+import { isStubCommentHtml, sanitizeHtml } from '../utils/sanitize';
 import { isKnownAuthor } from '../api/hn';
 import { metaItemClass, metaPillClass } from '../lib/classes';
 import type { Comment } from '../types';
@@ -126,7 +126,7 @@ export function CommentArticle({
 
         {sanitizedText && (
           <div
-            className="comment-content text-foreground text-sm leading-relaxed"
+            className={isStubCommentHtml(sanitizedText) ? 'comment-content comment-content--stub' : 'comment-content'}
             dangerouslySetInnerHTML={{ __html: sanitizedText }}
           />
         )}

@@ -369,18 +369,150 @@ function autoLinkUrls(html: string): string {
   return div.innerHTML;
 }
 
-export function sanitizeHtml(html: string | null | undefined): string {
+// Matches a CommonMark-style leading HN `>` quote marker (space optional),
+// stripping one `>` plus any immediately following horizontal whitespace.
+// Rejects comparison operators (`>=`, `><`).
+const QUOTE_PREFIX = /^\s*>(?!=|<)[ \t]*/;
+
+// Block elements that terminate HN's bare leading first paragraph.
+const BLOCK_TAGS = new Set(['P', 'PRE', 'BLOCKQUOTE', 'UL', 'OL', 'DIV']);
+
+// Emphasis wrappers that HN commenters commonly wrap around `> ...` quotes
+// (`*> quoted text*` → `<i>&gt; quoted text</i>`).
+const QUOTE_WRAPPER_TAGS = new Set(['I', 'EM']);
+
+function hasMeaningfulNodes(nodes: ChildNode[]): boolean {
+  return nodes.some((n) => (n.textContent ?? '').trim() !== '');
+}
+
+/**
+ * Strips a leading HN `>` quote prefix from an inline node sequence.
+ * Returns `true` when the sequence is a non-empty quote and mutates the
+ * leading text node in place.
+ */
+function stripQuotePrefix(nodes: ChildNode[]): boolean {
+  const firstIdx = nodes.findIndex(
+    (n) => n.nodeType !== Node.TEXT_NODE || (n.textContent ?? '').trim() !== '',
+  );
+  const first = firstIdx === -1 ? undefined : nodes[firstIdx];
+  if (
+    first?.nodeType === Node.ELEMENT_NODE &&
+    QUOTE_WRAPPER_TAGS.has((first as Element).tagName)
+  ) {
+    return stripQuotePrefix(Array.from(first.childNodes));
+  }
+  if (first?.nodeType !== Node.TEXT_NODE) return false;
+
+  const text = first.textContent ?? '';
+  if (!QUOTE_PREFIX.test(text)) return false;
+
+  const stripped = text.replace(QUOTE_PREFIX, '');
+  if (
+    stripped.replace(/^[>\s]+/, '') === '' &&
+    !hasMeaningfulNodes(nodes.slice(firstIdx + 1))
+  ) {
+    return false;
+  }
+
+  first.textContent = stripped;
+  return true;
+}
+
+/**
+ * Converts HN's `>` quoted paragraphs into semantic `<blockquote>` elements so
+ * `.comment-content blockquote` styling activates on real HN discussions.
+ * Inspects only top-level paragraphs (bare leading nodes + top-level `<p>`),
+ * leaving `<pre>`, `<code>`, and existing `<blockquote>` untouched.
+ */
+function formatQuotes(html: string): string {
+  if (typeof document === 'undefined' || !html.includes('&gt;')) return html;
+
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const fragment = template.content;
+
+  let changed = false;
+
+  // 1. Bare leading paragraph (nodes before the first block element).
+  const leading: ChildNode[] = [];
+  for (const child of Array.from(fragment.childNodes)) {
+    if (child.nodeType === Node.ELEMENT_NODE && BLOCK_TAGS.has((child as Element).tagName)) {
+      break;
+    }
+    leading.push(child);
+  }
+  let leadingQuoted = false;
+  if (leading.length > 0 && stripQuotePrefix(leading)) {
+    const blockquote = document.createElement('blockquote');
+    blockquote.append(...leading);
+    fragment.prepend(blockquote);
+    leadingQuoted = true;
+    changed = true;
+  }
+
+  // 2. Top-level `<p>` paragraphs.
+  for (const child of Array.from(fragment.children)) {
+    if (child.tagName !== 'P') continue;
+    const pNodes = Array.from(child.childNodes);
+    if (stripQuotePrefix(pNodes)) {
+      const blockquote = document.createElement('blockquote');
+      blockquote.append(...pNodes);
+      child.replaceWith(blockquote);
+      changed = true;
+    }
+  }
+
+  if (!changed) return html;
+
+  // If a bare leading paragraph directly precedes a formatted `<blockquote>`,
+  // wrap it in a marginless `<div>` so CSS `:first-child` only matches a quote
+  // that genuinely opens the comment (zero extra gap under the byline) and
+  // never strips `margin-top` from a quote following intro text.
+  if (
+    !leadingQuoted &&
+    fragment.firstElementChild?.tagName === 'BLOCKQUOTE' &&
+    hasMeaningfulNodes(leading)
+  ) {
+    const wrapper = document.createElement('div');
+    wrapper.append(...leading);
+    fragment.prepend(wrapper);
+  }
+
+  return template.innerHTML;
+}
+
+const STUB_COMMENT_HTML = /^(?:<p>)?\[(flagged|delayed|dead)\](?:<\/p>)?$/i;
+
+/**
+ * True when sanitized comment HTML is only an HN moderation/delay placeholder
+ * (`[flagged]`, `[delayed]`, or `[dead]`).
+ */
+export function isStubCommentHtml(sanitizedHtml: string): boolean {
+  return STUB_COMMENT_HTML.test(sanitizedHtml.trim());
+}
+
+export interface SanitizeHtmlOptions {
+  /** Convert HN `>` quoted paragraphs into `<blockquote>` elements. Defaults to `true`. */
+  quotes?: boolean;
+}
+
+export function sanitizeHtml(
+  html: string | null | undefined,
+  { quotes = true }: SanitizeHtmlOptions = {},
+): string {
   if (!html || typeof html !== 'string') {
     return '';
   }
   // Defense in depth: sanitize the raw input *before* it is ever parsed into a
-  // DOM by `autoLinkUrls`, so untrusted markup can never reach an `innerHTML`
-  // write unsanitized (and CodeQL sees the DOMPurify barrier before the sink).
-  // The second pass re-runs the afterSanitizeAttributes hook on the anchors
-  // that auto-linking just created, so it's skipped when nothing was linked.
+  // DOM by `formatQuotes`/`autoLinkUrls`, so untrusted markup can never reach
+  // an `innerHTML` write unsanitized (and CodeQL sees the DOMPurify barrier
+  // before the sink). The second pass re-runs the afterSanitizeAttributes hook
+  // on the anchors that auto-linking just created, so it's skipped when
+  // nothing was auto-linked.
   const sanitized = DOMPurify.sanitize(html, PURIFY_CONFIG);
-  const linked = autoLinkUrls(sanitized);
-  return linked === sanitized ? sanitized : DOMPurify.sanitize(linked, PURIFY_CONFIG);
+  const quoted = quotes ? formatQuotes(sanitized) : sanitized;
+  const linked = autoLinkUrls(quoted);
+  return linked === quoted ? quoted : DOMPurify.sanitize(linked, PURIFY_CONFIG);
 }
 
 /**
