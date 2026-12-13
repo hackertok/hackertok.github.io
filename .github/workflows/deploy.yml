@@ -40,6 +40,9 @@ jobs:
         run: npm run test:run
 
       - name: Build
+        env:
+          VITE_PUSH_API_URL: ${{ vars.VITE_PUSH_API_URL }}
+          VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
         run: npm run build
 
       - name: Setup Pages

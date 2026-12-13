@@ -48,6 +48,7 @@ test.describe('Content-Security-Policy', () => {
     // connect-src for wss://. Deleting wss:// would ship green yet break production.
     expect(content).toContain('https://hn.algolia.com');
     expect(content).toContain('wss://*.firebaseio.com');
+    expect(content).toContain('https://push.hackertok.test');
   });
 
   test('raises no violations on load (Algolia-backed homepage)', async ({ page }) => {

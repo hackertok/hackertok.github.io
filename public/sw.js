@@ -23,7 +23,7 @@
 // contract changes (PRECACHE_URLS, cache layout, or a precached file like the
 // manifest/icon); app-code releases self-bust via content-hashing + network-first
 // navigation. A bump renames the caches, so `activate` wipes the old ones.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `hackertok-shell-${VERSION}`;
 const RUNTIME_CACHE = `hackertok-runtime-${VERSION}`;
 const CURRENT_CACHES = new Set([SHELL_CACHE, RUNTIME_CACHE]);
@@ -43,7 +43,14 @@ const NETWORK_TIMEOUT_MS = 3000;
 // Static shell precached up-front. The build's hashed JS/CSS can't be listed here
 // (names are unknown at author time) — `install` parses them from the shell HTML
 // instead, so the first visit alone is enough to boot offline.
-const PRECACHE_URLS = ['/', OFFLINE_SHELL, '/manifest.webmanifest', '/icons/icon.svg'];
+const PRECACHE_URLS = [
+  '/',
+  OFFLINE_SHELL,
+  '/manifest.webmanifest',
+  '/icons/icon.svg',
+  '/icons/icon-192.png',
+  '/icons/badge-96.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -251,5 +258,75 @@ self.addEventListener('fetch', (event) => {
         return response;
       });
     }),
+  );
+});
+
+// Stateless Web Push fallback for browsers that do not yet handle W3C
+// Declarative Web Push ("web_push": 8030) natively (e.g. Chromium). Safari
+// 18.4+/18.5+ and Firefox 162+ display declarative payloads directly without
+// invoking this listener.
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let payload = null;
+      try {
+        payload = event.data?.json() ?? null;
+      } catch {
+        const text = event.data?.text?.() ?? '';
+        if (text) payload = { notification: { title: 'HackerTok', body: text } };
+      }
+      const notification = payload?.notification ?? payload;
+      const title =
+        typeof notification?.title === 'string' && notification.title.trim()
+          ? notification.title
+          : 'HackerTok';
+      const targetUrl =
+        (typeof notification?.data?.url === 'string' && notification.data.url) ||
+        (typeof notification?.navigate === 'string' && notification.navigate) ||
+        '/#/';
+
+      await self.registration.showNotification(title, {
+        body: typeof notification?.body === 'string' ? notification.body : undefined,
+        icon: typeof notification?.icon === 'string' ? notification.icon : '/icons/icon-192.png',
+        badge: typeof notification?.badge === 'string' ? notification.badge : '/icons/badge-96.png',
+        tag: typeof notification?.tag === 'string' ? notification.tag : undefined,
+        data: { url: targetUrl },
+      });
+    })(),
+  );
+});
+
+function resolveSameOriginTarget(rawUrl) {
+  try {
+    const parsed = new URL(typeof rawUrl === 'string' ? rawUrl : '/#/', self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      return parsed.href;
+    }
+  } catch { /* fall through to home */ }
+  return `${self.location.origin}/#/`;
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = resolveSameOriginTarget(event.notification.data?.url);
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        if (typeof client.navigate === 'function') {
+          await client.navigate(targetUrl).catch(() => {});
+        }
+        if (typeof client.focus === 'function') {
+          await client.focus().catch(() => {});
+        }
+        return;
+      }
+      await self.clients.openWindow(targetUrl);
+    })(),
   );
 });

@@ -98,22 +98,74 @@ test.describe('Accessibility', () => {
     expect(seriousViolations).toEqual([]);
   });
 
-  test('theme toggle is keyboard accessible', async ({ page }) => {
+  test('settings menu is keyboard accessible', async ({ page }) => {
     await page.goto('/#/');
 
-    const themeToggle = page.getByTestId('theme-toggle');
-    await themeToggle.focus();
+    const trigger = page.getByTestId('settings-menu-trigger');
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
 
-    await expect(themeToggle).toBeFocused();
-
-    // Cycle system → light → dark from the keyboard. Two presses always lands
-    // on the dark pin regardless of the OS scheme.
     await page.keyboard.press('Enter');
+    await expect(page.getByTestId('settings-menu-content')).toBeVisible();
+
+    const darkOption = page.getByTestId('theme-option-dark');
+    await darkOption.focus();
+    await expect(darkOption).toBeFocused();
     await page.keyboard.press('Enter');
 
     const html = page.locator('html');
     await expect(html).toHaveClass(/dark/);
     await expect(html).not.toHaveClass(/light/);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('settings-menu-content')).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+
+  test('open settings popover has no critical accessibility violations (light mode)', async ({ page, makeAxeBuilder }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'Notification', {
+        value: { permission: 'default' },
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'pushManager', {
+        value: {
+          getSubscription: async () => null,
+          subscribe: async () => null,
+        },
+        configurable: true,
+        writable: true,
+      });
+    });
+
+    await page.goto('/#/');
+    await expect(page.getByText('Rust Is the Future of JavaScript Infrastructure').first()).toBeVisible();
+    await waitForCascadeSettled(page);
+
+    await page.getByTestId('settings-menu-trigger').click();
+    await expect(page.getByTestId('settings-menu-content')).toBeVisible();
+    await expect(page.getByTestId('push-alerts-switch')).toBeVisible();
+    // Wait for popover entrance fade-in to settle so axe measures resting contrast.
+    await page.evaluate(() => {
+      const popover = document.querySelector('[data-testid="settings-menu-content"]');
+      if (!popover) return;
+      return Promise.all(
+        popover
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      );
+    });
+
+    const accessibilityScanResults = await makeAxeBuilder().analyze();
+    attachIncomplete(accessibilityScanResults);
+
+    const seriousViolations = accessibilityScanResults.violations.filter(
+      v => v.impact === 'critical' || v.impact === 'serious'
+    );
+
+    expect(seriousViolations).toEqual([]);
   });
 
   test('navigation is keyboard accessible', async ({ page, browserName }) => {
@@ -302,6 +354,52 @@ test.describe('Accessibility - Dark Mode', () => {
     await expect(page.getByText('Beating the Averages')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('html')).toHaveClass(/dark/);
     await waitForCascadeSettled(page);
+
+    const accessibilityScanResults = await makeAxeBuilder().analyze();
+    attachIncomplete(accessibilityScanResults);
+
+    const seriousViolations = accessibilityScanResults.violations.filter(
+      v => v.impact === 'critical' || v.impact === 'serious'
+    );
+
+    expect(seriousViolations).toEqual([]);
+  });
+
+  test('dark mode open settings popover has no critical accessibility violations', async ({ page, makeAxeBuilder }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'Notification', {
+        value: { permission: 'default' },
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'pushManager', {
+        value: {
+          getSubscription: async () => null,
+          subscribe: async () => null,
+        },
+        configurable: true,
+        writable: true,
+      });
+    });
+
+    await page.goto('/#/');
+    await expect(page.getByText('Rust Is the Future of JavaScript Infrastructure').first()).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await waitForCascadeSettled(page);
+
+    await page.getByTestId('settings-menu-trigger').click();
+    await expect(page.getByTestId('settings-menu-content')).toBeVisible();
+    await expect(page.getByTestId('push-alerts-switch')).toBeVisible();
+    await page.evaluate(() => {
+      const popover = document.querySelector('[data-testid="settings-menu-content"]');
+      if (!popover) return;
+      return Promise.all(
+        popover
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      );
+    });
 
     const accessibilityScanResults = await makeAxeBuilder().analyze();
     attachIncomplete(accessibilityScanResults);

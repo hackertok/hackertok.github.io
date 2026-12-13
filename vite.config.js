@@ -1,17 +1,19 @@
 /// <reference types="vitest/config" />
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { buildConnectSrc } from './src/config/csp.ts'
 
 // Build-time CSP as a <meta http-equiv> — GitHub Pages can't set response
 // headers. Build-only so dev HMR (inline scripts + ws://) keeps working.
 // script-src avoids 'unsafe-inline' by hashing executable inline scripts from
 // the FINAL html (order: 'post') so hashes can't drift; inert blocks like
 // <script type="application/ld+json"> aren't governed by script-src, so skip them.
-function htmlMetaCsp() {
+function htmlMetaCsp(pushApiUrl) {
   const SELF = "'self'"
+  const connectSrc = buildConnectSrc(pushApiUrl)
   const sha256 = (content) =>
     `'sha256-${createHash('sha256').update(content, 'utf8').digest('base64')}'`
 
@@ -71,7 +73,9 @@ function htmlMetaCsp() {
           // Algolia REST (https) + Firebase RTDB (wss only — forceWebSockets()
           // means no https/long-poll to firebaseio, and https doesn't relax to
           // wss). The wildcard covers RTDB's dynamically-assigned shard hosts.
-          `connect-src ${SELF} https://hn.algolia.com wss://*.firebaseio.com`,
+          // When VITE_PUSH_API_URL is configured at build time, buildConnectSrc()
+          // appends that single validated https:// Worker origin.
+          connectSrc,
           `manifest-src ${SELF}`,
           `worker-src ${SELF}`,
           `form-action ${SELF}`,
@@ -145,8 +149,12 @@ function wellKnownSecurityTxt() {
 }
 
 // https://vite.dev/config/
-export default defineConfig({
-  plugins: [react(), tailwindcss(), htmlMetaCsp(), wellKnownSecurityTxt()],
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_')
+  const pushApiUrl = env.VITE_PUSH_API_URL ?? process.env.VITE_PUSH_API_URL
+
+  return {
+  plugins: [react(), tailwindcss(), htmlMetaCsp(pushApiUrl), wellKnownSecurityTxt()],
   base: '/',
   resolve: {
     // Mirrors tsconfig.json paths and components.json aliases so `@/...`
@@ -188,4 +196,5 @@ export default defineConfig({
       },
     },
   },
+  }
 })

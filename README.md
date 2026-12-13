@@ -30,6 +30,7 @@
 | 🔒 **Secure and Private**     | No ads, no tracking, secure by default                         |
 | ♾️ **Infinite Feed**          | Swipe or scroll endlessly — no job posts, no hiring threads    |
 | 📲 **Installable PWA**        | Add to home screen for a native app experience                 |
+| 🔔 **1,000+ Point Alerts**    | Optional native OS push notifications for standout HN stories  |
 | ♿ **Accessible**              | WCAG-tested with keyboard navigation and screen reader support |
 
 ## 🚀 Deployment
@@ -37,6 +38,33 @@
 The production site is published to GitHub Pages at [hackertok.github.io](https://hackertok.github.io).
 
 Deployments are release-driven rather than branch-driven. This keeps production tied to explicit versioned releases.
+
+### Optional 1,000+ Point Push Alerts (Cloudflare Worker)
+
+Native OS push notifications are powered by an isolated Cloudflare Worker in [`worker/`](worker/) using D1, Cron Triggers (`*/15 * * * *`), Cloudflare Queues, and W3C Declarative Web Push (`"web_push": 8030`) with a stateless Service Worker fallback in `public/sw.js`. When `VITE_PUSH_API_URL` and `VITE_VAPID_PUBLIC_KEY` are unset, the PWA hides the Notifications toggle cleanly with zero runtime overhead.
+
+One-time provisioning checklist:
+
+1. **Create the D1 database** and paste the generated `database_id` into `worker/wrangler.toml`:
+   ```bash
+   cd worker && npx wrangler d1 create hackertok-push
+   ```
+2. **Create the delivery Queue**:
+   ```bash
+   npx wrangler queues create hackertok-push-delivery
+   ```
+3. **Generate an EC P-256 VAPID keypair** (JWK private key + 65-byte uncompressed base64url public key) and store the private JWK as a Worker secret:
+   ```bash
+   npx wrangler secret put VAPID_PRIVATE_KEY
+   ```
+   (A single P-256 JWK JSON object with `kty`, `crv`, `x`, `y`, `d` is accepted; e.g. from `npx @pushforge/builder vapid` or Web Crypto `crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])`.)
+4. **Configure GitHub Repository Variables** for `.github/workflows/deploy.yml`:
+   - `VITE_PUSH_API_URL` — your deployed Worker `https://...` origin (also appended to the build-time CSP `connect-src`)
+   - `VITE_VAPID_PUBLIC_KEY` — the base64url 65-byte uncompressed public key
+5. **Configure the `cloudflare-worker` GitHub Environment** for `.github/workflows/deploy-worker.yml`:
+   - Secret `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit, D1 Edit, Queues Edit)
+   - Secret `CLOUDFLARE_ACCOUNT_ID`
+6. *(Optional)* Uncomment `[[ratelimits]]` in `worker/wrangler.toml` to enable Cloudflare Workers native edge rate limiting on `POST /subscribe`.
 
 ## 🔐 Security
 

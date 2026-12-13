@@ -67,11 +67,20 @@ export default defineConfig({
   webServer: {
     command: 'npm run build && npm run preview',
     url: 'http://localhost:4173',
-    reuseExistingServer: !process.env.CI,
+    // Always build fresh with the deterministic push env vars below so a stale
+    // local preview server without VITE_PUSH_API_URL cannot skew CSP or push tests.
+    reuseExistingServer: false,
     timeout: 120 * 1000,
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { ...process.env, NODE_OPTIONS: '--disable-warning=DEP0205' },
+    env: {
+      ...process.env,
+      NODE_OPTIONS: '--disable-warning=DEP0205',
+      VITE_PUSH_API_URL: 'https://push.hackertok.test',
+      // Valid 65-byte uncompressed P-256 test public key (0x04 followed by 64×0x11).
+      VITE_VAPID_PUBLIC_KEY:
+        'BBERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERE',
+    },
   },
   timeout: 30 * 1000,
   expect: {
