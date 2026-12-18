@@ -87,6 +87,14 @@ async function generateIcons() {
       height: 512,
       description: 'icon-maskable-512.png (Android adaptive)'
     },
+    // Monochrome Android notification status-bar badge (Chromium rejects SVG badges)
+    {
+      input: join(iconsDir, 'icon-monochrome.svg'),
+      output: join(iconsDir, 'badge-96.png'),
+      width: 96,
+      height: 96,
+      description: 'badge-96.png (Android notification badge)'
+    },
     // Open Graph image
     {
       input: join(iconsDir, 'og-image.svg'),

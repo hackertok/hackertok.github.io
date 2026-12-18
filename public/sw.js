@@ -19,10 +19,11 @@
  * VERSION bumps.
  */
 
-// Cache-schema version, NOT the app/GitHub release. Bump only when the caching
-// contract changes (PRECACHE_URLS, cache layout, or a precached file like the
-// manifest/icon); app-code releases self-bust via content-hashing + network-first
-// navigation. A bump renames the caches, so `activate` wipes the old ones.
+// Cache-schema version, NOT the app/GitHub release. Bump only when removing or
+// renaming PRECACHE_URLS, changing the cache layout, or refreshing an unhashed
+// precached file without other sw.js edits; additive PRECACHE_URLS changes and
+// app-code releases update in place without discarding the existing offline
+// shell. A bump renames the caches, so `activate` wipes the old ones.
 const VERSION = 'v1';
 const SHELL_CACHE = `hackertok-shell-${VERSION}`;
 const RUNTIME_CACHE = `hackertok-runtime-${VERSION}`;
@@ -43,7 +44,14 @@ const NETWORK_TIMEOUT_MS = 3000;
 // Static shell precached up-front. The build's hashed JS/CSS can't be listed here
 // (names are unknown at author time) — `install` parses them from the shell HTML
 // instead, so the first visit alone is enough to boot offline.
-const PRECACHE_URLS = ['/', OFFLINE_SHELL, '/manifest.webmanifest', '/icons/icon.svg'];
+const PRECACHE_URLS = [
+  '/',
+  OFFLINE_SHELL,
+  '/manifest.webmanifest',
+  '/icons/icon.svg',
+  '/icons/icon-192.png',
+  '/icons/badge-96.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -251,5 +259,114 @@ self.addEventListener('fetch', (event) => {
         return response;
       });
     }),
+  );
+});
+
+// Stateless Web Push fallback for browsers that do not yet handle W3C
+// Declarative Web Push ("web_push": 8030) natively (e.g. Chromium). Safari
+// 18.4+/18.5+ and Firefox 162+ display declarative payloads directly without
+// invoking this listener.
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let payload = null;
+      try {
+        payload = event.data?.json() ?? null;
+      } catch {
+        const text = typeof event.data?.text === 'function' ? event.data.text().trim() : '';
+        if (text) payload = { notification: { title: 'HackerTok', body: text } };
+      }
+      const notification = payload?.notification ?? payload;
+      const trimmedTitle = typeof notification?.title === 'string' ? notification.title.trim() : '';
+      const title = trimmedTitle || 'HackerTok';
+      const targetUrl =
+        tryResolveSameOriginTarget(notification?.data?.url) ??
+        tryResolveSameOriginTarget(notification?.navigate) ??
+        `${self.location.origin}/#/`;
+
+      await self.registration.showNotification(title, {
+        body: typeof notification?.body === 'string' ? notification.body : undefined,
+        icon: resolveSameOriginAsset(notification?.icon, '/icons/icon-192.png'),
+        badge: resolveSameOriginAsset(notification?.badge, '/icons/badge-96.png'),
+        tag: typeof notification?.tag === 'string' ? notification.tag : undefined,
+        data: { url: targetUrl },
+      });
+    })(),
+  );
+});
+
+const SAFE_ICON_PATH_RE = /^\/icons\/[A-Za-z0-9._-]+$/;
+
+function resolveSameOriginAsset(rawUrl, fallbackPath) {
+  if (typeof rawUrl === 'string' && rawUrl) {
+    try {
+      const parsed = new URL(rawUrl, self.location.origin);
+      if (
+        parsed.protocol === self.location.protocol &&
+        parsed.origin === self.location.origin &&
+        parsed.username === '' &&
+        parsed.password === '' &&
+        SAFE_ICON_PATH_RE.test(parsed.pathname)
+      ) {
+        return parsed.pathname;
+      }
+    } catch { /* fall through to fallback */ }
+  }
+  return fallbackPath;
+}
+
+function tryResolveSameOriginTarget(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (
+      parsed.protocol === self.location.protocol &&
+      parsed.origin === self.location.origin &&
+      parsed.username === '' &&
+      parsed.password === '' &&
+      !parsed.pathname.startsWith('//')
+    ) {
+      return `${self.location.origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  } catch { /* invalid URL */ }
+  return null;
+}
+
+function resolveSameOriginTarget(rawUrl) {
+  return tryResolveSameOriginTarget(rawUrl) ?? `${self.location.origin}/#/`;
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = resolveSameOriginTarget(event.notification.data?.url);
+
+  event.waitUntil(
+    (async () => {
+      // Only query controlled clients: WindowClient.navigate() always rejects
+      // on uncontrolled clients, and focusing one would consume Chromium's
+      // single window-interaction token before falling back to openWindow().
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: false,
+      });
+      for (const client of windowClients) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        if (typeof client.navigate === 'function') {
+          try {
+            // Focus BEFORE navigate(): Firefox Desktop enforces a 1,000 ms focus
+            // window while network-first navigation can wait up to 3,000 ms, and
+            // navigate() itself requires no user activation.
+            if (typeof client.focus === 'function') {
+              await client.focus().catch(() => {});
+            }
+            const navigated = await client.navigate(targetUrl);
+            if (navigated) return;
+          } catch {
+            // Unnavigable/closed client — try remaining clients or openWindow.
+          }
+        }
+      }
+      await self.clients.openWindow(targetUrl);
+    })(),
   );
 });

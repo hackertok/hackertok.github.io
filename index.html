@@ -75,11 +75,22 @@
     
     <script>
       // Redirect non-hash paths into HashRouter (e.g. /item/123 → /#/item/123)
-      // Handles: Vite SPA fallback in dev, direct URL entry, shared links without hash
+      // Handles: Vite SPA fallback in dev, direct URL entry, shared links without hash,
+      // and Declarative Web Push deep links (/?item=123 → /#/item/123 without a reload).
       (function() {
         var p = window.location.pathname;
         if (p !== '/' && p !== '/index.html') {
           window.location.replace('/#' + p + window.location.search);
+          return;
+        }
+        var m = /(?:^|[?&])item=(\d+)(?:&|$)/.exec(window.location.search);
+        if (m && !window.location.hash) {
+          var target = '/#/item/' + m[1];
+          try {
+            window.history.replaceState(null, '', target);
+          } catch (e) {
+            window.location.replace(target);
+          }
         }
       })();
     </script>

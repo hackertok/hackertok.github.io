@@ -1,0 +1,44 @@
+name = "hackertok-push"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://hackertok.github.io"
+VAPID_SUBJECT = "https://hackertok.github.io"
+SCORE_THRESHOLD = "1000"
+MAX_SUBSCRIPTIONS = "1000"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hackertok-push"
+# Replace with the UUID returned by `npx wrangler d1 create hackertok-push`.
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[queues.producers]]
+binding = "PUSH_QUEUE"
+queue = "hackertok-push-queue"
+
+[[queues.consumers]]
+queue = "hackertok-push-queue"
+max_batch_size = 1
+max_batch_timeout = 5
+max_retries = 2
+retry_delay = 30
+
+# Native per-location edge rate limiting (GA in Wrangler >=4.36.0; no extra
+# provisioning). `namespace_id` is unique per Cloudflare account; if a Workers
+# Free deploy ever rejects [[ratelimits]], comment out both blocks — the Worker
+# guards optional rate-limit bindings at runtime.
+[[ratelimits]]
+name = "SUBSCRIBE_RATE_LIMIT"
+namespace_id = "803001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "VERIFY_RATE_LIMIT"
+namespace_id = "803002"
+simple = { limit = 30, period = 60 }
