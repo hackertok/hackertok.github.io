@@ -25,11 +25,11 @@ const BREAKPOINTS = [
 ];
 
 /**
- * The theme toggle IS the control row that sets the header's height, so its paint
- * is the readiness signal. Fonts too: a face swap re-measures the whole bar.
+ * The settings menu trigger IS the control row that sets the header's height,
+ * so its paint is the readiness signal. Fonts too: a face swap re-measures the whole bar.
  */
 async function awaitHeaderPainted(page: Page) {
-  await expect(page.getByTestId('theme-toggle')).toBeVisible();
+  await expect(page.getByTestId('settings-menu-trigger')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
 

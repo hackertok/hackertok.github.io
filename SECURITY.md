@@ -33,7 +33,8 @@ This project employs the following security practices:
 - CodeQL static analysis on pushes and pull requests to `main`, plus weekly scheduled scans
 - OpenSSF Scorecard monitoring
 - HTML sanitization via DOMPurify
-- A strict Content-Security-Policy delivered via `<meta http-equiv>`; inline scripts are allowed by SHA-256 hash rather than `'unsafe-inline'`, and `connect-src` is limited to the Hacker News APIs
+- A strict Content-Security-Policy delivered via `<meta http-equiv>`; inline scripts are allowed by SHA-256 hash rather than `'unsafe-inline'`, and `connect-src` is limited to the Hacker News APIs and the push Worker origin
+- Web Push (`worker/`) uses encrypted VAPID delivery, allowlisted push-service endpoints with verify-on-subscribe, and stores only browser push subscriptions (no accounts)
 
 ### Accepted GitHub Pages constraints
 

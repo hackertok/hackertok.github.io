@@ -4,37 +4,46 @@ import { setupApiMocks } from './fixtures/api-mocks';
 const storedMode = (page: Page) =>
   page.evaluate(() => localStorage.getItem('setting:theme'));
 
-test.describe('Theme cycle button', () => {
+async function selectTheme(page: Page, mode: 'system' | 'light' | 'dark') {
+  const content = page.getByTestId('settings-menu-content');
+  if (!(await content.isVisible())) {
+    await page.getByTestId('settings-menu-trigger').click();
+    await expect(content).toBeVisible();
+  }
+  await page.getByTestId(`theme-option-${mode}`).click();
+}
+
+test.describe('Theme settings control', () => {
   test.beforeEach(async ({ page }) => {
     await setupApiMocks(page);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.addInitScript(() => localStorage.clear());
   });
 
-  test('cycles system → light → dark → system', async ({ page }) => {
+  test('switches system → light → dark → system via Settings popover', async ({ page }) => {
     await page.goto('/#/');
 
     const html = page.locator('html');
-    const toggle = page.getByTestId('theme-toggle');
-    await expect(toggle).toBeVisible();
+    const trigger = page.getByTestId('settings-menu-trigger');
+    await expect(trigger).toBeVisible();
 
     // Default is system (no stored choice); OS is light here → resolves light.
     await expect(html).toHaveClass(/light/);
     expect(await storedMode(page)).toBeNull();
 
     // system → light
-    await toggle.click();
+    await selectTheme(page, 'light');
     await expect.poll(() => storedMode(page)).toBe('light');
     await expect(html).toHaveClass(/light/);
 
     // light → dark
-    await toggle.click();
+    await selectTheme(page, 'dark');
     await expect.poll(() => storedMode(page)).toBe('dark');
     await expect(html).toHaveClass(/dark/);
     await expect(html).not.toHaveClass(/light/);
 
     // dark → system (OS is light → resolves light again)
-    await toggle.click();
+    await selectTheme(page, 'system');
     await expect.poll(() => storedMode(page)).toBe('system');
     await expect(html).toHaveClass(/light/);
   });
@@ -50,17 +59,14 @@ test.describe('Theme cycle button', () => {
 
     await page.goto('/#/');
 
-    const toggle = page.getByTestId('theme-toggle');
-    await expect(toggle).toBeVisible();
+    await expect(page.getByTestId('settings-menu-trigger')).toBeVisible();
 
-    // system → light → dark
-    await toggle.click();
-    await toggle.click();
+    await selectTheme(page, 'dark');
     await expect.poll(() => storedMode(page)).toBe('dark');
 
     await page.reload();
 
-    await expect(page.getByTestId('theme-toggle')).toBeVisible();
+    await expect(page.getByTestId('settings-menu-trigger')).toBeVisible();
     expect(await storedMode(page)).toBe('dark');
 
     const html = page.locator('html');
@@ -119,11 +125,9 @@ test.describe('Theme - System mode', () => {
     await page.addInitScript(() => localStorage.clear());
     await page.goto('/#/');
 
-    const toggle = page.getByTestId('theme-toggle');
     const html = page.locator('html');
 
-    // system → light (explicit pin)
-    await toggle.click();
+    await selectTheme(page, 'light');
     await expect.poll(() => storedMode(page)).toBe('light');
     await expect(html).toHaveClass(/light/);
 
@@ -151,9 +155,7 @@ test.describe('Theme - Status bar color', () => {
     await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
     expect(await themeColor(page)).toBe('#fffdfb');
 
-    // system → light → dark
-    await page.getByTestId('theme-toggle').click();
-    await page.getByTestId('theme-toggle').click();
+    await selectTheme(page, 'dark');
 
     await expect.poll(() => themeColor(page)).toBe('#241e1a');
     await expect(page.locator('html')).toHaveClass(/dark/);

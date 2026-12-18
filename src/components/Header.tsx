@@ -10,7 +10,7 @@ import {
   Rss,
   User,
 } from 'lucide-react';
-import { ThemeToggle } from './ThemeToggle';
+import { SettingsMenu } from './SettingsMenu';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -385,7 +385,7 @@ export function Header() {
             )}
           </nav>
 
-          <ThemeToggle />
+          <SettingsMenu />
         </div>
       </div>
     </header>

@@ -7,7 +7,7 @@ import vitest from '@vitest/eslint-plugin'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage', 'playwright-report']),
+  globalIgnores(['dist', 'coverage', 'playwright-report', 'worker']),
   // Node.js environment for config/test infra files
   {
     files: ['e2e/**/*.{ts,js}', 'playwright.config.ts', 'vite.config.js', 'eslint.config.js', 'postcss.config.js', 'scripts/**/*.js'],
@@ -46,6 +46,13 @@ export default defineConfig([
       // useLayoutEffect + setState is a valid pattern per React docs (e.g., tooltip positioning).
       'react-hooks/set-state-in-effect': 'off',
       eqeqeq: ['error', 'smart'],
+    },
+  },
+  // Service Worker globals for public/sw.js (must follow generic browser block)
+  {
+    files: ['public/sw.js'],
+    languageOptions: {
+      globals: globals.serviceworker,
     },
   },
   // TypeScript-aware linting (type-checked rules for .ts/.tsx only)

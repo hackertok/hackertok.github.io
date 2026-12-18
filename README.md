@@ -30,6 +30,7 @@
 | 🔒 **Secure and Private**     | No ads, no tracking, secure by default                         |
 | ♾️ **Infinite Feed**          | Swipe or scroll endlessly — no job posts, no hiring threads    |
 | 📲 **Installable PWA**        | Add to home screen for a native app experience                 |
+| 🔔 **Push Notifications**     | Native OS push notifications for standout HN stories           |
 | ♿ **Accessible**              | WCAG-tested with keyboard navigation and screen reader support |
 
 ## 🚀 Deployment
@@ -37,6 +38,8 @@
 The production site is published to GitHub Pages at [hackertok.github.io](https://hackertok.github.io).
 
 Deployments are release-driven rather than branch-driven. This keeps production tied to explicit versioned releases.
+
+Push notifications are powered by an isolated Cloudflare Worker in [`worker/`](worker/).
 
 ## 🔐 Security
 

@@ -5,7 +5,7 @@ import { Slot } from "radix-ui"
 import { cn } from "@/lib/utils"
 
 // Trimmed down to only the variants/sizes actually consumed in this app
-// (StateView uses `default` + `sm`; ThemeToggle uses `ghost` + `icon`).
+// (StateView uses `default` + `sm`; SettingsMenu uses `ghost` + `icon`).
 // The full shadcn matrix (destructive / outline / secondary +
 // xs / lg / icon-xs / icon-sm / icon-lg + size "default") was carrying
 // dead CSS tokens (--destructive-foreground, --secondary*, --ring,
